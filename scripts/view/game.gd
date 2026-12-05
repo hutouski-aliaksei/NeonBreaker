@@ -236,7 +236,8 @@ func _on_launch() -> void:
 	if _paused or _end_screen:
 		return
 	match _sim.state:
-		Simulation.State.READY:
+		Simulation.State.READY, Simulation.State.PLAYING:
+			# Во время игры «запуск» отпускает шарики с липкой планки.
 			_sim.launch()
 		Simulation.State.LEVEL_CLEARED:
 			if _campaign_done:
