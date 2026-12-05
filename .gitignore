@@ -1,0 +1,13 @@
+# Godot
+.godot/
+*.translation
+export_presets.cfg.bak
+# Сборки
+build/
+*.exe
+*.pck
+*.apk
+*.aab
+# Python-инструменты
+__pycache__/
+.venv/
