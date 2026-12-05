@@ -11,12 +11,12 @@ const MUSIC_DIR := "res://assets/audio/music/"
 const SFX_NAMES := [
 	"paddle", "wall", "brick_hit", "brick_break_1", "brick_break_2", "brick_break_3", "metal", "gold", "explosion", "discharge",
 	"reveal", "launch", "ball_lost", "life_lost", "capsule", "bonus_good", "bonus_bad",
-	"laser", "laser_hit", "net", "warp", "drop", "multi", "extra_life", "bonus_end", "ui_click",
+	"laser", "laser_hit", "net", "warp", "drop", "multi", "extra_life", "bonus_end", "ui_click", "ui_move",
 ]
 ## Звуки с несколькими вариантами: play("brick_break") берёт случайный из brick_break_1…3.
 const VARIANTS := {"brick_break": 3}
 ## Зацикленные треки уровней (чередуются по номеру уровня).
-const LEVEL_TRACKS := ["neon_drive", "grid_runner"]
+const LEVEL_TRACKS := ["neon_drive", "grid_runner", "chrome_pulse", "night_express", "overdrive"]
 const VOICES := 16
 ## Один и тот же звук не чаще, чем раз в столько секунд (цепочки взрывов не «оглушают»).
 const DEFAULT_MIN_INTERVAL := 0.03

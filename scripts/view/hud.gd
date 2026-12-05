@@ -26,6 +26,8 @@ var level_count := 1
 var level_name := ""
 ## Рекорд режима на начало партии (чтобы заметить новый рекорд).
 var best_score := 0
+## Топ-5 таблицы лидеров режима (широкая раскладка, низ левой панели).
+var top_scores: Array = []
 ## Боковые панели (true) или полоса сверху поля (false).
 var wide := false
 var field_origin := Vector2.ZERO
@@ -247,6 +249,20 @@ func _draw_left_panel() -> void:
 	y += 42.0
 	_header(Vector2(x, y), "ВРЕМЯ")
 	_text(Vector2(x, y), format_time(sim.time), 20, Color(1, 1, 1, 0.8), Fonts.SEMIBOLD, HORIZONTAL_ALIGNMENT_RIGHT, w)
+
+	# Лучшие результаты режима — внизу панели.
+	if top_scores.is_empty():
+		return
+	var ty := r.end.y - top_scores.size() * 30.0 - 30.0
+	_divider(x, ty - 34.0, w)
+	_header(Vector2(x, ty), "ЛУЧШИЕ")
+	for i in top_scores.size():
+		var row: Dictionary = top_scores[i]
+		var beaten := sim.score > int(row["score"])
+		var col := Color(1, 1, 1, 0.35) if beaten else (Color(C.COLOR_GOLD, 0.9) if i == 0 else Color(1, 1, 1, 0.75))
+		var ry := ty + 30.0 + i * 30.0
+		_text(Vector2(x, ry), "%d. %s" % [i + 1, row["name"]], 18, col, Fonts.MEDIUM)
+		_text(Vector2(x, ry), "%07d" % int(row["score"]), 18, col, Fonts.SEMIBOLD, HORIZONTAL_ALIGNMENT_RIGHT, w)
 
 
 # --- Широкий экран: правая панель ----------------------------------------

@@ -7,8 +7,9 @@
          python tools/gen_audio.py sfx        — только эффекты
          python tools/gen_audio.py music      — только музыка и джинглы
 
-Музыка: зацикленные треки рендерятся «дважды подряд», и берётся второй проход —
-хвосты эха и реверберации из конца петли переходят в её начало, стык не слышен.
+Музыка: зацикленные треки рендерятся три раза подряд, и берётся средний проход —
+хвосты эха и реверберации из конца петли переходят в её начало, а у фильтров с обеих
+сторон петли одинаковое окружение; стык не слышен.
 """
 
 import os
@@ -391,7 +392,11 @@ def gen_sfx():
     f = 900 * np.exp(-secs(n) / 0.06) + 300
     sfx("bonus_end", osc("tri", f, n) * decay(n, 0.05), 0.35)
 
-    # Клик интерфейса (для меню, этап 8).
+    # Переход по пунктам меню: тихий короткий «тик».
+    n = samples(0.04)
+    sfx("ui_move", osc("sine", 1760, n) * decay(n, 0.01) + osc("sine", 880, n) * decay(n, 0.015) * 0.5, 0.35)
+
+    # Клик интерфейса (нажатие кнопки в меню).
     n = samples(0.05)
     sfx("ui_click", osc("square", 1320, n) * decay(n, 0.012) * 0.5 + osc("sine", 660, n) * decay(n, 0.02), 0.45)
 
@@ -399,13 +404,13 @@ def gen_sfx():
 # --- Музыка ---------------------------------------------------------------
 
 class Track:
-    """Буфер на две петли (стерео); события ставятся в обе, на выходе — вторая."""
+    """Буфер на три петли (стерео); события ставятся во все, на выходе — средняя."""
 
     def __init__(self, bpm, bars):
         self.beat = 60.0 / bpm
         self.loop = bars * 4 * self.beat
         self.n_loop = samples(self.loop)
-        self.buf = np.zeros((self.n_loop * 2 + samples(4.0), 2))
+        self.buf = np.zeros((self.n_loop * 3 + samples(4.0), 2))
 
     def add(self, t, x, pan=0.0, gain=1.0):
         """Положить моно-звук x в момент t (с) в обе петли; pan −1…1."""
@@ -413,8 +418,8 @@ class Track:
             lg = np.cos((pan + 1) * np.pi / 4) * np.sqrt(2)
             rg = np.sin((pan + 1) * np.pi / 4) * np.sqrt(2)
             x = np.stack([x * lg, x * rg], axis=1)
-        for rep in (0, 1):
-            st = samples(t + rep * self.loop)
+        for rep in (0, 1, 2):
+            st = samples(t) + rep * self.n_loop  # целая длина петли — второй проход точная копия первого
             end = min(st + len(x), len(self.buf))
             self.buf[st:end] += x[:end - st] * gain
 
@@ -485,7 +490,17 @@ def lead_note(m, dur):
     return lowpass(x, 2600, 2) * adsr(n, 0.02, 0.3, 0.7, 0.12)
 
 
-def render_song(bpm, bars, chords, bass_pattern, arp_from, lead=None, drums_from=2, hats_from=2, name="song"):
+# Рисунки арпеджио: индексы в «развёрнутый» аккорд [т1, т2, т3, т1+12, т2+12, т3+12] (тоны на октаву выше пэда).
+ARP_CLASSIC = [0, 1, 2, 3, 2, 1, 0, 1]
+ARP_UPDOWN = [0, 1, 2, 3, 4, 3, 2, 1]
+ARP_RISING = [0, 2, 3, 5, 0, 2, 3, 5, 1, 2, 4, 5, 1, 2, 4, 3]
+ARP_PEDAL = [0, 3, 1, 3, 2, 3, 1, 3]
+
+
+def render_song(bpm, bars, chords, bass_pattern, arp_from, lead=None, drums_from=2, hats_from=2, name="song",
+                kick_steps=(0, 4, 8, 12), snare_steps=(4, 12), hat_div=8, arp_div=16, arp_pattern=ARP_CLASSIC,
+                bass_len=1.8, snare_gain=0.55, lead_gain=0.2):
+    """Песня-петля. Шаги ударных — шестнадцатые такта (0…15); hat_div / arp_div — 8 или 16 нот на такт."""
     tr = Track(bpm, bars)
     b = tr.beat
     s16 = b / 4
@@ -499,8 +514,8 @@ def render_song(bpm, bars, chords, bass_pattern, arp_from, lead=None, drums_from
             lg = np.cos((pan + 1) * np.pi / 4) * np.sqrt(2)
             rg = np.sin((pan + 1) * np.pi / 4) * np.sqrt(2)
             x = np.stack([x * lg, x * rg], axis=1)
-        for rep in (0, 1):
-            st = samples(t + rep * tr.loop)
+        for rep in (0, 1, 2):
+            st = samples(t) + rep * tr.n_loop
             end = min(st + len(x), len(bus))
             bus[st:end] += x[:end - st] * gain
 
@@ -509,28 +524,33 @@ def render_song(bpm, bars, chords, bass_pattern, arp_from, lead=None, drums_from
         t0 = bar * 4 * b
         # Ударные.
         if bar >= drums_from:
-            for beat in range(4):
-                put(drum_bus, t0 + beat * b, k, 0.0, 0.9)
-                if beat in (1, 3):
-                    put(drum_bus, t0 + beat * b, sn, 0.05, 0.55)
+            for st in kick_steps:
+                put(drum_bus, t0 + st * s16, k, 0.0, 0.9)
+            for st in snare_steps:
+                put(drum_bus, t0 + st * s16, sn, 0.05, snare_gain)
         if bar >= hats_from:
-            for i in range(8):
-                put(drum_bus, t0 + i * b / 2, ho if i % 2 == 1 and bar % 4 == 3 and i == 7 else hc, 0.3, 0.16 if i % 2 else 0.1)
+            step = 16 // hat_div
+            for i in range(hat_div):
+                last = i == hat_div - 1 and bar % 4 == 3
+                off = (i * step) % 4 != 0
+                put(drum_bus, t0 + i * step * s16, ho if last else hc, 0.3, 0.16 if off else 0.1)
         # Бас.
         for i, (step, octave) in enumerate(bass_pattern):
-            put(tr.buf, t0 + step * s16, bass_note(root - 12 + octave, s16 * 1.8), 0.0, 0.42)
+            put(tr.buf, t0 + step * s16, bass_note(root - 12 + octave, s16 * bass_len), 0.0, 0.42)
         # Пэд — один аккорд на два такта.
         if bar % 2 == 0:
             tr.add(t0, pad_chord(tones, 8 * b), gain=0.55)
-        # Арпеджио шестнадцатыми.
+        # Арпеджио (шестнадцатыми или восьмыми).
         if bar >= arp_from:
-            seq = [tones[0] + 12, tones[1] + 12, tones[2] + 12, tones[0] + 24, tones[2] + 12, tones[1] + 12, tones[0] + 12, tones[1] + 12]
-            for i in range(16):
-                put(arp_bus, t0 + i * s16, arp_note(seq[i % len(seq)], s16 * 0.9), -0.45 if i % 2 else 0.45, 0.22)
+            ext = [tones[0] + 12, tones[1] + 12, tones[2] + 12, tones[0] + 24, tones[1] + 24, tones[2] + 24]
+            step = 16 // arp_div
+            for i in range(arp_div):
+                m = ext[arp_pattern[i % len(arp_pattern)]]
+                put(arp_bus, t0 + i * step * s16, arp_note(m, step * s16 * 0.9), -0.45 if i % 2 else 0.45, 0.22)
 
     if lead:
         for t_beats, m, dur_beats in lead:
-            put(lead_bus, t_beats * b, lead_note(m, dur_beats * b), 0.0, 0.2)
+            put(lead_bus, t_beats * b, lead_note(m, dur_beats * b), 0.0, lead_gain)
 
     # Эхо на арпеджио (пунктирная восьмая), реверберация на ударных и мелодии.
     for ch in range(2):
@@ -539,13 +559,227 @@ def render_song(bpm, bars, chords, bass_pattern, arp_from, lead=None, drums_from
         tr.buf[:, ch] += reverb(drum_bus[:, ch], 0.18, 1.0, 6000, 0.8)[:len(drum_bus)]
         le = echo(lead_bus[:, ch], b * 0.5, 0.3, 0.4, 4)[:len(lead_bus)]
         tr.buf[:, ch] += reverb(le, 0.35, 1.3, 5000, 1.0)[:len(lead_bus)]
-    out = tr.result()
     # Убрать постоянную составляющую (у импульсной волны она есть) и смягчить самый верх.
+    # Фильтруется весь буфер до вырезания петли — иначе края фильтра дают щелчок на стыке.
     for ch in range(2):
-        out[:, ch] = lowpass(highpass(out[:, ch], 30.0, 2), 12000.0, 1)
+        tr.buf[:, ch] = lowpass(highpass(tr.buf[:, ch], 30.0, 2), 12000.0, 1)
+    out = tr.result()
     # Мягкое ограничение и нормализация.
     out = np.tanh(out * 1.2) / np.tanh(1.2)
     save_wav(os.path.join(OUT_MUSIC, name + ".wav"), normalize(out, 0.85))
+
+
+# --- Индастриал («Ночной экспресс») ------------------------------------------
+
+def crush(x, bits=5, hold=1):
+    """Понижение разрядности и частоты дискретизации — «цифровая грязь»."""
+    if hold > 1:
+        x = np.repeat(x[::hold], hold)[:len(x)]
+    q = 2 ** (bits - 1)
+    return np.round(x * q) / q
+
+
+def drive(x, amount=3.0):
+    return np.tanh(x * amount) / np.tanh(amount)
+
+
+def fm(carrier, ratio, index, n, index_tau=0.15):
+    """Двухоператорный FM: модулятор с затухающим индексом — металлический, «колокольный» тон."""
+    t = secs(n)
+    mod = np.sin(TAU * carrier * ratio * t) * index * np.exp(-t / index_tau)
+    return np.sin(TAU * carrier * t + mod)
+
+
+def kick_ind():
+    n = samples(0.5)
+    t = secs(n)
+    body = osc("sine", 38 + 160 * np.exp(-t / 0.022), n) * decay(n, 0.28)
+    click = bandpass(noise(n), 1500, 6000) * decay(n, 0.004) * 0.4
+    ping = np.sin(TAU * 1180 * t) * decay(n, 0.012) * 0.2
+    return drive(body + click + ping, 3.0) * 0.9
+
+
+def snare_ind():
+    """Малый из шума и лязга металла, с перегрузом."""
+    n = samples(0.5)
+    sn = bandpass(noise(n), 700, 7000) * decay(n, 0.16)
+    metal = sum(np.sin(TAU * f * secs(n)) * a for f, a in [(340, 0.5), (785, 0.4), (1213, 0.35), (1987, 0.25), (2741, 0.2)])
+    metal *= decay(n, 0.07)
+    return drive(sn + metal * 0.8, 2.5)
+
+
+def clank(f0):
+    """Удар по металлической трубе: негармонический FM-тон и короткий щелчок."""
+    n = samples(0.4)
+    x = fm(f0, 1.41, 3.0, n, 0.05) * decay(n, 0.14) + fm(f0 * 2.76, 1.0, 1.5, n, 0.03) * decay(n, 0.05) * 0.4
+    return x + highpass(noise(n), 3000) * decay(n, 0.003) * 0.5
+
+
+def tick():
+    n = samples(0.03)
+    return highpass(noise(n), 6000, 3) * decay(n, 0.006)
+
+
+def steam(dur):
+    """Шипение пара: шум с медленно открывающимся фильтром и плавным спадом."""
+    n = samples(dur)
+    k = secs(n) / dur
+    return lp_sweep(noise(n), 900 + 6000 * np.sin(np.pi * k) ** 2) * np.sin(np.pi * k) ** 1.5
+
+
+def riser(dur):
+    """Нарастающий шумовой свип перед новой частью."""
+    n = samples(dur)
+    k = secs(n) / dur
+    return lp_sweep(noise(n), 250 + 9000 * k ** 2) * k ** 2 + fm(220 + 660 * k, 2.0, 1.0, n, 10.0) * k ** 3 * 0.15
+
+
+def bass_ind(m, dur):
+    """Грязный бас: пила и квадрат, фильтр с «кислотной» огибающей, перегруз и понижение разрядности."""
+    n = samples(dur)
+    t = secs(n)
+    f = midi(m)
+    x = osc("saw", f, n) + osc("square", f * 0.5, n) * 0.6 + osc("saw", f * 1.01, n) * 0.5
+    x = lp_sweep(x, 160 + 2200 * np.exp(-t / 0.09))
+    x = drive(x * 1.5, 2.5)
+    x = x * 0.75 + crush(x, 5, 3) * 0.25
+    return x * adsr(n, 0.003, 0.15, 0.8, 0.03)
+
+
+def fm_bell(m, dur):
+    n = samples(dur)
+    x = fm(midi(m), 3.5, 2.4, n, 0.12) * decay(n, 0.35)
+    return x * adsr(n, 0.002, 0.3, 1.0, 0.02)
+
+
+def lead_digital(m, dur):
+    """Цифровая мелодия: FM с лёгким вибрато, квадрат на октаву ниже и понижение разрядности."""
+    n = samples(dur)
+    t = secs(n)
+    vib = 1.0 + 0.007 * np.sin(TAU * 5.0 * t) * np.clip((t - 0.2) / 0.3, 0, 1)
+    f = midi(m) * vib
+    ph = np.cumsum(f) / SR
+    x = np.sin(TAU * ph + 1.3 * np.sin(TAU * ph * 2.0)) * 0.7 + osc("square", f * 0.5, n) * 0.25
+    x = x * 0.7 + crush(x, 6, 2) * 0.3
+    return lowpass(x, 3200, 2) * adsr(n, 0.015, 0.4, 0.75, 0.15)
+
+
+def render_industrial(bpm, bars, chords, lead, name):
+    """Аранжировка в духе футуристичного индастриала (своя, не через render_song)."""
+    tr = Track(bpm, bars)
+    b = tr.beat
+    s16 = b / 4
+    drums, metal, bass_bus, bells, lead_bus, pads, fx = (tr.bus() for _ in range(7))
+    k, sn, tk = kick_ind(), snare_ind(), tick()
+    clanks = {f: clank(f) for f in (183, 241, 322, 467)}
+    kick_steps = (0, 6, 10)
+    kick_times = []
+
+    def put(bus, t, x, pan=0.0, gain=1.0):
+        if x.ndim == 1:
+            lg = np.cos((pan + 1) * np.pi / 4) * np.sqrt(2)
+            rg = np.sin((pan + 1) * np.pi / 4) * np.sqrt(2)
+            x = np.stack([x * lg, x * rg], axis=1)
+        for rep in (0, 1, 2):
+            st = samples(t) + rep * tr.n_loop
+            end = min(st + len(x), len(bus))
+            bus[st:end] += x[:end - st] * gain
+
+    for bar in range(bars):
+        root, tones = chords[(bar // 2) % len(chords)]
+        t0 = bar * 4 * b
+        full = bar >= 4
+        # Механические «тики» шестнадцатыми — всегда, вразброс по каналам; сильные доли громче.
+        for i in range(16):
+            put(metal, t0 + i * s16, tk, -0.6 if i % 2 else 0.6, 0.13 if i % 4 == 0 else 0.07)
+        # Удары по трубам — свой рисунок в каждом такте.
+        pattern = [(3, 241), (7, 183), (11, 322), (14, 467)] if bar % 2 == 0 else [(2, 322), (7, 183), (13, 241), (15, 467)]
+        for st, f in pattern:
+            if full or st in (7, 13):
+                put(metal, t0 + st * s16, clanks[f], 0.35 if f > 300 else -0.35, 0.3)
+        # Ударные — половинный ритм, со второго такта бочка, с пятого — малый.
+        if bar >= 1:
+            for st in kick_steps:
+                put(drums, t0 + st * s16, k, 0.0, 0.95)
+                kick_times.append(t0 + st * s16)
+        if full:
+            put(drums, t0 + 8 * s16, sn, 0.0, 0.7)
+            if bar % 4 == 3:
+                put(drums, t0 + 15 * s16, sn, 0.1, 0.35)   # подхват перед следующим тактом
+        # Бас — синкопы, с третьего такта.
+        if bar >= 2:
+            for st, octv in [(0, 0), (3, 0), (6, 0), (8, 12), (11, 0), (14, 0)]:
+                put(bass_bus, t0 + st * s16, bass_ind(root - 12 + octv, s16 * 2.4), 0.0, 0.34)
+        # Тёмный пэд — аккорд на два такта.
+        if bar % 2 == 0:
+            tr_pad = pad_chord([m - 12 for m in tones] + [tones[0]], 8 * b)
+            put(pads, t0, tr_pad, 0.0, 0.7)
+        # FM-колокольчики восьмыми, с пятого такта.
+        if full:
+            ext = [tones[0] + 12, tones[1] + 12, tones[2] + 12, tones[0] + 24]
+            for i, idx in enumerate([0, 2, 1, 3, 2, 0, 3, 1]):
+                put(bells, t0 + i * 2 * s16, fm_bell(ext[idx], s16 * 1.8), -0.5 if i % 2 else 0.5, 0.18)
+        # Шипение пара в начале каждой четвёрки тактов, нарастающий свип — в конце.
+        if bar % 4 == 0:
+            put(fx, t0 + 2 * b, steam(1.6), -0.7 if bar % 8 == 0 else 0.7, 0.12)
+        if bar % 4 == 3:
+            put(fx, t0, riser(4 * b), 0.0, 0.16)
+
+    for t_beats, m, dur_beats in lead:
+        put(lead_bus, t_beats * b, lead_digital(m, dur_beats * b), 0.0, 0.2)
+
+    # «Насос»: пэд и колокольчики проседают под каждую бочку.
+    n = len(tr.buf)
+    pump = np.ones(n)
+    for kt in kick_times:
+        for rep in (0, 1, 2):
+            st = samples(kt) + rep * tr.n_loop
+            if st < n:
+                seg = min(n - st, samples(0.35))
+                pump[st:st + seg] = np.minimum(pump[st:st + seg], 1.0 - 0.65 * np.exp(-secs(seg) / 0.09))
+    pads *= pump[:, None]
+    bells *= (0.4 + 0.6 * pump)[:, None]
+
+    # Глитч: в конце 8-го и 16-го тактов последняя восьмая ударных «заикается».
+    for bar in (7, 15):
+        for rep in (0, 1, 2):
+            st = samples((bar * 4 + 3.5) * b) + rep * tr.n_loop
+            sl = samples(b / 8)
+            if st + 4 * sl <= n:
+                piece = drums[st:st + sl].copy()
+                for j in range(4):
+                    drums[st + j * sl:st + (j + 1) * sl] = piece * (1.0 - 0.15 * j)
+
+    for ch in range(2):
+        tr.buf[:, ch] += drums[:, ch]
+        tr.buf[:, ch] += reverb(drums[:, ch], 0.45, 1.6, 3500, 1.2)[:n] * 0.6   # длинный «цех»
+        tr.buf[:, ch] += reverb(metal[:, ch], 0.5, 1.3, 5000, 1.0)[:n]
+        tr.buf[:, ch] += bass_bus[:, ch]
+        tr.buf[:, ch] += pads[:, ch] * 0.8
+        tr.buf[:, ch] += echo(bells[:, ch], b * 0.75, 0.45, 0.6, 5)[:n]
+        le = echo(lead_bus[:, ch], b * 0.5, 0.35, 0.45, 4)[:n]
+        tr.buf[:, ch] += reverb(le, 0.4, 1.4, 5000, 1.0)[:n]
+        tr.buf[:, ch] += fx[:, ch]
+        tr.buf[:, ch] = lowpass(highpass(tr.buf[:, ch], 30.0, 2), 13000.0, 1)
+    out = normalize(tr.result(), 1.0)
+    out = np.tanh(out * 1.8) / np.tanh(1.8)
+    save_wav(os.path.join(OUT_MUSIC, name + ".wav"), level_match(normalize(out, 0.85)))
+
+
+def level_match(x, target_db=-9.5):
+    """Не громче остальных треков: средний уровень (RMS) не выше target_db."""
+    rms = 20 * np.log10(np.sqrt((x ** 2).mean()) + 1e-12)
+    return x * 10 ** ((target_db - rms) / 20) if rms > target_db else x
+
+
+def melody_from(notes, start_beat):
+    """[(нота, доли), …] → события мелодии [(доля, нота, длительность)] подряд с доли start_beat."""
+    out = []
+    beat = start_beat
+    for m, d in notes:
+        out.append((beat, m, d * 0.95))
+        beat += d
+    return out
 
 
 def gen_music():
@@ -574,6 +808,45 @@ def gen_music():
         lead_b.append((beat, m, d * 0.95))
         beat += d
     render_song(124, 16, chords_b, bass_b, arp_from=2, lead=lead_b, drums_from=0, hats_from=1, name="grid_runner")
+
+    # «Хромовый пульс»: ми минор, 128 уд/мин, Em – C – G – D. Бас катится шестнадцатыми,
+    # арпеджио вверх-вниз, мелодия с 9-го такта.
+    chords_c = [(40, [55, 59, 64]), (36, [55, 60, 64]), (43, [55, 59, 62]), (38, [54, 57, 62])]
+    bass_c = [(i, 12 if i % 8 == 6 else 0) for i in range(16)]
+    mel_c = [(76, 2), (74, 1), (71, 1), (74, 2), (76, 2),
+             (79, 2), (76, 1), (74, 1), (72, 3), (71, 1),
+             (74, 2), (71, 2), (67, 2), (71, 2),
+             (69, 2), (71, 1), (74, 1), (78, 3), (76, 1)]
+    render_song(128, 16, chords_c, bass_c, arp_from=2, lead=melody_from(mel_c, 32), drums_from=1, hats_from=2,
+                hat_div=16, arp_pattern=ARP_UPDOWN, bass_len=0.9, name="chrome_pulse")
+
+    # «Ночной экспресс»: соль минор, 100 уд/мин, Gm – E♭ – B♭ – F — футуристичный индастриал,
+    # своя аранжировка (render_industrial).
+    chords_d = [(43, [58, 62, 67]), (39, [58, 63, 67]), (46, [58, 62, 65]), (41, [57, 60, 65])]
+    mel_d = [(74, 3), (72, 1), (70, 2), (67, 2),
+             (70, 3), (72, 1), (74, 2), (75, 2),
+             (74, 4), (70, 2), (69, 2),
+             (72, 3), (69, 1), (65, 4),
+             (67, 2), (70, 2), (74, 2), (79, 2),
+             (77, 2), (75, 2), (74, 4)]
+    render_industrial(100, 16, chords_d, melody_from(mel_d, 16), "night_express")
+
+    # «Перегрузка»: до минор, 138 уд/мин, Cm – A♭ – E♭ – B♭. Самый быстрый: ударные и арпеджио
+    # с первого такта, бас качает октавами, лишняя бочка в конце такта, мелодия с 9-го.
+    chords_e = [(36, [60, 63, 67]), (44, [60, 63, 68]), (39, [58, 63, 67]), (46, [58, 62, 65])]
+    bass_e = [(i, 12 if (i // 2) % 2 else 0) for i in range(0, 16, 2)]
+    mel_e = [(72, 1), (75, 1), (79, 2), (77, 1), (75, 1), (74, 2),
+             (72, 2), (75, 2), (80, 3), (79, 1),
+             (79, 2), (75, 1), (74, 1), (75, 2), (70, 2),
+             (74, 2), (77, 2), (82, 2), (79, 2)]
+    render_song(138, 16, chords_e, bass_e, arp_from=0, lead=melody_from(mel_e, 32), drums_from=0, hats_from=0,
+                kick_steps=(0, 4, 8, 12, 14), snare_steps=(4, 12), hat_div=16, arp_pattern=ARP_RISING,
+                bass_len=1.6, name="overdrive")
+
+    # «Над городом» — музыка меню: фа мажор / ре минор, 92 уд/мин, без ударных, пэд, редкий бас, арпеджио.
+    chords_m = [(41, [57, 60, 64]), (40, [55, 59, 64]), (38, [57, 60, 65]), (45, [57, 60, 64])]
+    bass_m = [(0, 0), (6, 0), (10, 12)]
+    render_song(92, 16, chords_m, bass_m, arp_from=4, lead=None, drums_from=99, hats_from=8, name="menu_theme")
 
     # Джинглы (без петли).
     gen_jingles()

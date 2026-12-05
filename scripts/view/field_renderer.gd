@@ -68,6 +68,8 @@ const RING_TEX_SIZE := 64.0
 ## Луч сканера, проявляющий невидимые кирпичи: период и длительность прохода.
 const SCAN_PERIOD := 6.0
 const SCAN_DURATION := 1.4
+## Скрытый кирпич виден, пока луч ближе этого расстояния (px) к его центру: ±80 px ≈ 0,4 с.
+const SCAN_REVEAL := 80.0
 const TRAIL_LENGTH := 10
 const MAX_SPARKS := 500
 const MAX_SHARDS := 300
@@ -789,6 +791,6 @@ func _draw_scanner(f: CanvasItem) -> void:
 	f.draw_rect(Rect2(pr.position.x, y - 10.0, pr.size.x, 20.0), Color(HOLO_COLOR, 0.05 * fade))
 	f.draw_rect(Rect2(pr.position.x, y - 1.0, pr.size.x, 2.0), Color(HOLO_COLOR, 0.35 * fade))
 	for brick in hidden:
-		var a := clampf(1.0 - absf(brick.rect.get_center().y - y) / 40.0, 0.0, 1.0)
+		var a := clampf(1.0 - absf(brick.rect.get_center().y - y) / SCAN_REVEAL, 0.0, 1.0)
 		if a > 0.0:
 			f.draw_texture_rect(TEX_HOLO, brick.rect.grow(BRICK_PAD), false, Color(1, 1, 1, 0.55 * a * fade))

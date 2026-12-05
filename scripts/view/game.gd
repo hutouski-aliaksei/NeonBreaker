@@ -1,9 +1,10 @@
 extends Node2D
-## Игровая сцена: связывает симуляцию, ввод, отрисовку поля и надписи.
-## Логика — в Simulation, отрисовка поля и эффекты — в FieldRenderer;
-## здесь ход игры (уровни, пауза, рестарт), ввод и тексты.
+## Игровая сцена: связывает симуляцию, ввод, отрисовку поля и интерфейс.
+## Логика — в Simulation, поле и эффекты — в FieldRenderer, панели и карточки — в Hud;
+## здесь ход игры (уровни, пауза, рестарт, конец партии и таблица лидеров).
 ##
-## Флаги запуска (после «--»):
+## Режим и стартовый уровень задаёт главное меню (GameState.mode, start_level, custom_level_path).
+## Флаги запуска разработчика (после «--») перекрывают их:
 ##   --autoplay          планкой управляет бот (демо);
 ##   --level=<путь>      играть один уровень из файла (res://, user:// или путь на диске);
 ##   --bonus-rain        режим разработчика: капсулы всех бонусов и штрафов падают по очереди
@@ -14,6 +15,7 @@ const Background := preload("res://scripts/view/neon_background.gd")
 const FieldRenderer := preload("res://scripts/view/field_renderer.gd")
 const Scanlines := preload("res://scripts/view/scanlines.gd")
 const HudScript := preload("res://scripts/view/hud.gd")
+const MENU_SCENE := "res://scenes/main_menu.tscn"
 
 ## Запасной уровень, если файл уровня не загрузился (чтобы игра не падала).
 const FALLBACK_GRID := ["............", "111111111111", "111111111111"]
@@ -36,9 +38,15 @@ var _field_origin := Vector2.ZERO
 var _hud: Hud
 var _combo_label: Label
 var _notice: Label
-## Счёт на начало уровня (для итогов уровня) и прохождение через варп.
+## Счёт и жизни на начало уровня (итоги уровня, «начать уровень заново») и прохождение через варп.
 var _level_start_score := 0
+var _level_start_lives := C.START_LIVES
 var _warped := false
+## Слой оверлеев интерфейса (пауза, настройки, ввод имени, таблица лидеров).
+var _ui: Control
+var _overlay: Control
+## Партия окончена и показан экран ввода имени / таблицы — клики по полю не перезапускают игру.
+var _end_screen := false
 
 var _shake := 0.0
 var _time := 0.0
@@ -61,6 +69,12 @@ func _ready() -> void:
 	_hud = HudScript.new()
 	_hud.name = "Hud"
 	add_child(_hud)
+
+	_ui = Control.new()
+	_ui.name = "UI"
+	_ui.theme = NeonTheme.get_theme()
+	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_ui)
 
 	add_child(Scanlines.new())
 
@@ -87,6 +101,10 @@ func _parse_args() -> void:
 		elif arg.begins_with("--level="):
 			custom_level = arg.trim_prefix("--level=")
 	if custom_level != "":
+		GameState.start_level = 0
+	elif GameState.mode == GameState.Mode.CUSTOM and GameState.custom_level_path != "":
+		custom_level = GameState.custom_level_path
+	if custom_level != "":
 		_level_paths = PackedStringArray([custom_level])
 		GameState.mode = GameState.Mode.CUSTOM
 	else:
@@ -98,9 +116,13 @@ func _parse_args() -> void:
 
 
 func _start_game() -> void:
-	GameState.new_game(GameState.mode, 0)
+	var first := clampi(GameState.start_level, 0, maxi(_level_paths.size() - 1, 0))
+	GameState.new_game(GameState.mode, first)
 	_campaign_done = false
+	_end_screen = false
+	_close_overlay()
 	_hud.best_score = GameState.best_score(GameState.mode)
+	_hud.top_scores = Leaderboard.table(GameState.mode_key()).slice(0, 5)
 	_start_level(GameState.lives, 0)
 
 
@@ -112,6 +134,7 @@ func _start_level(lives: int, score: int) -> void:
 	_field.row_colors = C.PALETTES.get(level.palette, C.PALETTES["neon"])
 	_field.reset()
 	_level_start_score = score
+	_level_start_lives = lives
 	_warped = false
 	_hud.sim = _sim
 	_hud.level_number = GameState.level_index + 1
@@ -191,38 +214,145 @@ func _paddle_target(delta: float) -> float:
 
 
 func _on_launch() -> void:
-	if _paused:
+	if _paused or _end_screen:
 		return
 	match _sim.state:
 		Simulation.State.READY:
 			_sim.launch()
 		Simulation.State.LEVEL_CLEARED:
 			if _campaign_done:
-				_start_game()
+				if _hud.card_time() > 1.0:
+					_show_end_screen()
 			elif _hud.get_card() == Hud.Card.SUMMARY and _hud.card_time() < 1.2:
 				pass  # итоги ещё «досчитываются» — случайный клик их не пропускает
 			elif GameState.level_index + 1 >= _level_paths.size():
 				_campaign_done = true
 				_hud.set_card(Hud.Card.CAMPAIGN_DONE, _final_data())
+				Audio.play_jingle("level_clear")
 			else:
 				GameState.level_index += 1
 				_start_level(_sim.lives, _sim.score)
 		Simulation.State.GAME_OVER:
 			if _hud.card_time() > 1.0:
-				_start_game()
+				_show_end_screen()
 
 
 func _on_pause() -> void:
+	if _end_screen:
+		_to_menu()
+		return
 	if _sim.state == Simulation.State.READY or _sim.state == Simulation.State.PLAYING:
-		_paused = not _paused
-		_field.paused = _paused
-		Audio.set_paused(_paused)
-		if _paused:
-			_hud.set_card(Hud.Card.PAUSE)
-		elif _sim.state == Simulation.State.READY:
+		_set_paused(not _paused)
+
+
+func _set_paused(on: bool) -> void:
+	_paused = on
+	_field.paused = on
+	Audio.set_paused(on)
+	if on:
+		_hud.set_card(Hud.Card.NONE)
+		_show_pause_menu()
+	else:
+		_close_overlay()
+		if _sim.state == Simulation.State.READY:
 			_hud.set_card(Hud.Card.INTRO)
-		else:
-			_hud.set_card(Hud.Card.NONE)
+
+
+# --- Оверлеи интерфейса -----------------------------------------------------
+
+func _show_overlay(panel: Control, dim := 0.6) -> void:
+	_close_overlay()
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shade := ColorRect.new()
+	shade.color = Color(C.COLOR_BG, dim)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(shade)
+	root.add_child(UI.centered(panel))
+	_ui.add_child(root)
+	_overlay = root
+	await get_tree().process_frame
+	if is_instance_valid(panel) and panel.has_method("open_focus"):
+		panel.open_focus()
+
+
+func _close_overlay() -> void:
+	if _overlay:
+		_overlay.queue_free()
+		_overlay = null
+
+
+func _show_pause_menu() -> void:
+	var pm := PauseMenu.new()
+	pm.resume_pressed.connect(func() -> void: _set_paused(false))
+	pm.restart_pressed.connect(func() -> void:
+		_set_paused(false)
+		_start_level(_level_start_lives, _level_start_score))
+	pm.settings_pressed.connect(func() -> void:
+		var sp := SettingsPanel.new()
+		sp.closed.connect(_show_pause_menu)
+		_show_overlay(sp))
+	pm.menu_pressed.connect(_to_menu)
+	_show_overlay(pm)
+
+
+## Конец партии: ввод имени (если результат попал в таблицу) → таблица лидеров с кнопками.
+func _show_end_screen() -> void:
+	_end_screen = true
+	_hud.set_card(Hud.Card.NONE)
+	var key := GameState.mode_key()
+	var score := _sim.score
+	var level := GameState.level_index + 1
+	if GameState.mode == GameState.Mode.CUSTOM:
+		_show_leaderboard(-1)
+		return
+	if Leaderboard.qualifies(key, score):
+		var entry := NameEntry.new()
+		entry.score = score
+		entry.new_record = score > Leaderboard.best(key)
+		entry.place = _predict_place(key, score)
+		entry.submitted.connect(func(player_name: String) -> void:
+			_show_leaderboard(Leaderboard.add(key, player_name, score, level)))
+		_show_overlay(entry, 0.7)
+	else:
+		_show_leaderboard(-1)
+
+
+func _predict_place(key: String, score: int) -> int:
+	var place := 1
+	for r in Leaderboard.table(key):
+		if r["score"] >= score:
+			place += 1
+	return place
+
+
+func _show_leaderboard(highlight: int) -> void:
+	var actions := [["Заново", _restart_game], ["В меню", _to_menu]]
+	if GameState.mode == GameState.Mode.CUSTOM:
+		var pm := PanelContainer.new()
+		var col := UI.column(460, 14)
+		pm.add_child(col)
+		col.add_child(UI.title("КОНЕЦ ИГРЫ", 46))
+		col.add_child(UI.label("%07d очков" % _sim.score, 30, C.COLOR_YELLOW, Fonts.BOLD))
+		for a in actions:
+			col.add_child(UI.button(a[0], a[1]))
+		_show_overlay(pm, 0.7)
+		return
+	var lv := LeaderboardView.new()
+	lv.mode_key = GameState.mode_key()
+	lv.highlight = highlight
+	lv.actions = actions
+	_show_overlay(lv, 0.7)
+
+
+func _restart_game() -> void:
+	_start_game()
+
+
+func _to_menu() -> void:
+	_paused = false
+	Audio.set_paused(false)
+	get_tree().change_scene_to_file(MENU_SCENE)
 
 
 func _on_notice(text: String, duration := 3.0) -> void:
@@ -264,6 +394,7 @@ func _on_sim_event(e: Dictionary) -> void:
 			_hud.set_card(Hud.Card.GAME_OVER, _final_data())
 		Simulation.Ev.LEVEL_CLEARED:
 			_shake = 8.0
+			GameState.level_cleared(GameState.level_index, _level_paths.size())
 			var clear_bonus: int = e["clear_bonus"]
 			var lives_bonus: int = e["lives_bonus"]
 			_hud.set_card(Hud.Card.SUMMARY, {
@@ -343,15 +474,14 @@ func _play_sound(e: Dictionary) -> void:
 			Audio.play("warp", 1.0, 0.0)
 
 
-## Данные для карточки конца игры / прохождения кампании; заодно записывает рекорд.
+## Данные для карточки конца игры / прохождения кампании (рекорд пишется после ввода имени).
 func _final_data() -> Dictionary:
 	var before := GameState.best_score(GameState.mode)
-	var new_record := GameState.submit_score(GameState.mode, _sim.score)
 	return {
 		"score": _sim.score,
 		"level": GameState.level_index + 1,
 		"best": maxi(before, _sim.score),
-		"new_record": new_record,
+		"new_record": GameState.mode != GameState.Mode.CUSTOM and _sim.score > before,
 	}
 
 
@@ -364,7 +494,9 @@ func _process(delta: float) -> void:
 	_notice_time = maxf(0.0, _notice_time - delta)
 	_notice.visible = _notice_time > 0.0
 
-	var shake := Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake if _shake > 0.0 else Vector2.ZERO
+	var shake := Vector2.ZERO
+	if _shake > 0.0 and Settings.screen_shake:
+		shake = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake
 	_field.position = _field_origin + shake
 
 	_update_labels()
@@ -387,7 +519,7 @@ func _update_labels() -> void:
 
 
 func _update_mouse_mode() -> void:
-	var playing := not _paused and (_sim.state == Simulation.State.PLAYING or _sim.state == Simulation.State.READY)
+	var playing := not _paused and not _end_screen and (_sim.state == Simulation.State.PLAYING or _sim.state == Simulation.State.READY)
 	var want := Input.MOUSE_MODE_HIDDEN if playing and InputRouter.source == InputRouter.Source.MOUSE else Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != want:
 		Input.mouse_mode = want
@@ -398,6 +530,8 @@ func _layout() -> void:
 	_field_origin = ((vp - C.FIELD_SIZE) * 0.5).floor()
 	_field.position = _field_origin
 	_hud.layout(vp, _field_origin)
+	_ui.position = Vector2.ZERO
+	_ui.size = vp
 
 
 func _make_label(pos: Vector2, font_size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT, font_weight := Fonts.REGULAR) -> Label:

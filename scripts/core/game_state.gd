@@ -1,6 +1,6 @@
 extends Node
-## Состояние текущей партии: режим, уровень, очки, жизни.
-## Наполняется на этапах 2–8; сейчас — минимальный каркас.
+## Состояние текущей партии (режим, уровень, очки, жизни) и прогресс кампании —
+## сколько уровней открыто (user://progress.cfg).
 
 signal score_changed(score: int)
 signal lives_changed(lives: int)
@@ -11,6 +11,12 @@ enum Mode { CAMPAIGN, ENDLESS, CUSTOM }
 
 var mode: Mode = Mode.CAMPAIGN
 var level_index: int = 0
+## С какого уровня (с 0) начать следующую партию — выбирается в меню.
+var start_level: int = 0
+## Путь своего уровня (режим CUSTOM).
+var custom_level_path := ""
+## Сколько уровней кампании открыто (не меньше 1).
+var unlocked_levels: int = 1
 var score: int = 0:
 	set(value):
 		score = value
@@ -21,26 +27,48 @@ var lives: int = C.START_LIVES:
 		lives_changed.emit(lives)
 
 
-const RECORDS_PATH := "user://records.cfg"
+const PROGRESS_PATH := "user://progress.cfg"
 
 
-## Рекорд режима (до таблицы лидеров этапа 8 — просто лучший счёт).
-func best_score(p_mode: Mode) -> int:
+func _ready() -> void:
+	load_progress()
+
+
+## Ключ режима для таблицы лидеров.
+func mode_key(p_mode: Mode = mode) -> String:
+	return Mode.keys()[p_mode]
+
+
+## Рекорд режима — первая строка таблицы лидеров.
+func best_score(p_mode: Mode = mode) -> int:
+	return Leaderboard.best(mode_key(p_mode))
+
+
+func load_progress() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(RECORDS_PATH) != OK:
-		return 0
-	return int(cfg.get_value("best", Mode.keys()[p_mode], 0))
+	if cfg.load(PROGRESS_PATH) == OK:
+		unlocked_levels = maxi(1, int(cfg.get_value("campaign", "unlocked_levels", 1)))
 
 
-## Записывает счёт, если он лучше рекорда. Возвращает true, если это новый рекорд.
-func submit_score(p_mode: Mode, p_score: int) -> bool:
-	if p_score <= best_score(p_mode):
-		return false
+func save_progress() -> void:
 	var cfg := ConfigFile.new()
-	cfg.load(RECORDS_PATH)
-	cfg.set_value("best", Mode.keys()[p_mode], p_score)
-	cfg.save(RECORDS_PATH)
-	return true
+	cfg.set_value("campaign", "unlocked_levels", unlocked_levels)
+	cfg.save(PROGRESS_PATH)
+
+
+## Уровень кампании index (с 0) пройден — открыть следующий.
+func level_cleared(index: int, total_levels: int) -> void:
+	if mode != Mode.CAMPAIGN:
+		return
+	var n := mini(index + 2, total_levels)
+	if n > unlocked_levels:
+		unlocked_levels = n
+		save_progress()
+
+
+func reset_progress() -> void:
+	unlocked_levels = 1
+	save_progress()
 
 
 func new_game(p_mode: Mode, p_level: int = 0) -> void:
