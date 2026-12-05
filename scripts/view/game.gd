@@ -16,6 +16,7 @@ const FieldRenderer := preload("res://scripts/view/field_renderer.gd")
 const Scanlines := preload("res://scripts/view/scanlines.gd")
 const HudScript := preload("res://scripts/view/hud.gd")
 const MENU_SCENE := "res://scenes/main_menu.tscn"
+const EDITOR_SCENE := "res://scenes/editor.tscn"
 
 ## Запасной уровень, если файл уровня не загрузился (чтобы игра не падала).
 const FALLBACK_GRID := ["............", "111111111111", "111111111111"]
@@ -225,6 +226,8 @@ func _on_launch() -> void:
 					_show_end_screen()
 			elif _hud.get_card() == Hud.Card.SUMMARY and _hud.card_time() < 1.2:
 				pass  # итоги ещё «досчитываются» — случайный клик их не пропускает
+			elif GameState.mode == GameState.Mode.CUSTOM:
+				_show_end_screen()  # свой уровень — один: сразу «Заново» / «В меню (конструктор)»
 			elif GameState.level_index + 1 >= _level_paths.size():
 				_campaign_done = true
 				_hud.set_card(Hud.Card.CAMPAIGN_DONE, _final_data())
@@ -293,6 +296,8 @@ func _show_pause_menu() -> void:
 		sp.closed.connect(_show_pause_menu)
 		_show_overlay(sp))
 	pm.menu_pressed.connect(_to_menu)
+	if GameState.return_to_editor:
+		pm.set_exit_label("В конструктор")
 	_show_overlay(pm)
 
 
@@ -327,12 +332,13 @@ func _predict_place(key: String, score: int) -> int:
 
 
 func _show_leaderboard(highlight: int) -> void:
-	var actions := [["Заново", _restart_game], ["В меню", _to_menu]]
+	var actions := [["Заново", _restart_game], ["В конструктор" if GameState.return_to_editor else "В меню", _to_menu]]
 	if GameState.mode == GameState.Mode.CUSTOM:
 		var pm := PanelContainer.new()
 		var col := UI.column(460, 14)
 		pm.add_child(col)
-		col.add_child(UI.title("КОНЕЦ ИГРЫ", 46))
+		var won := _sim.state == Simulation.State.LEVEL_CLEARED
+		col.add_child(UI.title("УРОВЕНЬ ПРОЙДЕН!" if won else "КОНЕЦ ИГРЫ", 46, C.COLOR_LIME if won else C.COLOR_MAGENTA))
 		col.add_child(UI.label("%07d очков" % _sim.score, 30, C.COLOR_YELLOW, Fonts.BOLD))
 		for a in actions:
 			col.add_child(UI.button(a[0], a[1]))
@@ -349,10 +355,11 @@ func _restart_game() -> void:
 	_start_game()
 
 
+## Выход из игры: в конструктор (если это тест-игра) или в главное меню.
 func _to_menu() -> void:
 	_paused = false
 	Audio.set_paused(false)
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(EDITOR_SCENE if GameState.return_to_editor else MENU_SCENE)
 
 
 func _on_notice(text: String, duration := 3.0) -> void:

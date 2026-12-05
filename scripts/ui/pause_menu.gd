@@ -11,6 +11,7 @@ const C := preload("res://scripts/core/game_config.gd")
 
 var _menu_button: Button
 var _confirm := false
+var _exit_label := ""
 
 
 func _ready() -> void:
@@ -21,8 +22,15 @@ func _ready() -> void:
 	col.add_child(UI.button("Продолжить", func() -> void: resume_pressed.emit()))
 	col.add_child(UI.button("Начать уровень заново", func() -> void: restart_pressed.emit()))
 	col.add_child(UI.button("Настройки", func() -> void: settings_pressed.emit()))
-	_menu_button = UI.button("Выйти в меню", _on_menu)
+	_menu_button = UI.button(_exit_label if _exit_label != "" else "Выйти в меню", _on_menu)
 	col.add_child(_menu_button)
+	if _exit_label != "":
+		_confirm = true  # из тест-игры выходим сразу
+
+
+## Подпись кнопки выхода (из тест-игры — «В конструктор», без подтверждения).
+func set_exit_label(text: String) -> void:
+	_exit_label = text
 
 
 func open_focus() -> void:

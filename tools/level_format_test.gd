@@ -14,6 +14,7 @@ func _initialize() -> void:
 	_test_errors()
 	_test_gold_limit()
 	_test_round_trip()
+	_test_walled_in()
 	_test_campaign()
 	print("ИТОГ: %s (%d проверок)" % ["OK" if _failures == 0 else "ПРОВАЛОВ: %d" % _failures, _count])
 	quit(0 if _failures == 0 else 1)
@@ -105,6 +106,18 @@ func _test_campaign() -> void:
 	for path in paths:
 		var loaded := LevelLoader.load_file(path)
 		_check(loaded["level"] != null, "уровень кампании %s корректен" % path.get_file(), loaded["errors"])
+
+
+func _test_walled_in() -> void:
+	var boxed := LevelData.from_grid(PackedStringArray(["MMM.........", "M1M.........", "MMM.........", "111........."]))
+	_check(boxed.walled_in_bricks() == [Vector2i(1, 1)], "кирпич в металлической коробке — замурован", [])
+	_check(not boxed.validate().is_empty(), "замурованный кирпич — ошибка уровня", [])
+	var open := LevelData.from_grid(PackedStringArray(["MMM.........", "M1M.........", "M.M.........", "111........."]))
+	_check(open.walled_in_bricks().is_empty(), "коробка с проходом снизу — не замурован", open.validate())
+	var diag := LevelData.from_grid(PackedStringArray(["1...........", ".M..........", "M...........", "1..........."]))
+	_check(diag.walled_in_bricks().is_empty(), "проход в обход металла — не замурован", diag.validate())
+	var floor_ := LevelData.from_grid(PackedStringArray(["111111111111", "MMMMMMMMMMMM"]))
+	_check(floor_.walled_in_bricks().size() == 12, "сплошной металлический пол замуровывает всё над ним", [])
 
 
 func _check(ok: bool, what: String, details: Array) -> void:

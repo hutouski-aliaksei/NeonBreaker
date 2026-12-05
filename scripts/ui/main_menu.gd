@@ -8,6 +8,7 @@ const C := preload("res://scripts/core/game_config.gd")
 const Background := preload("res://scripts/view/neon_background.gd")
 const Scanlines := preload("res://scripts/view/scanlines.gd")
 const GAME_SCENE := "res://scenes/game.tscn"
+const EDITOR_SCENE := "res://scenes/editor.tscn"
 const VERSION := "0.8"
 
 var _screens := {}
@@ -141,11 +142,7 @@ func _build_main() -> Control:
 	var endless := UI.button("Бесконечный режим · скоро", func() -> void: pass)
 	endless.disabled = true
 	col.add_child(endless)
-	var custom := UI.button("Свои уровни", func() -> void: _show("custom"))
-	if LevelLoader.custom_paths().is_empty():
-		custom.text = "Свои уровни · пока нет"
-		custom.disabled = true
-	col.add_child(custom)
+	col.add_child(UI.button("Свои уровни и конструктор", func() -> void: _show("custom")))
 	col.add_child(UI.button("Рекорды", func() -> void: _show("records")))
 	col.add_child(UI.button("Настройки", func() -> void: _show("settings")))
 	if not OS.has_feature("mobile") and not OS.has_feature("web"):
@@ -182,22 +179,58 @@ func _build_levels() -> Control:
 
 
 func _build_custom() -> Control:
-	var col := UI.column(640, 12)
+	var col := UI.column(700, 12)
 	col.add_child(UI.title("СВОИ УРОВНИ", 44))
+	col.add_child(UI.button("+ Новый уровень", func() -> void: _open_editor("")))
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(640, 440)
+	scroll.custom_minimum_size = Vector2(700, 420)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	var list := UI.column(620, 10)
+	var list := UI.column(680, 10)
 	scroll.add_child(list)
-	for path in LevelLoader.custom_paths():
+	var paths := LevelLoader.custom_paths()
+	if paths.is_empty():
+		list.add_child(UI.label("Пока нет своих уровней — создай первый в конструкторе.", 22, Color(1, 1, 1, 0.5)))
+	for path in paths:
 		var result := LevelLoader.load_file(path)
 		var level: LevelData = result["level"]
-		var b := UI.button(level.name if level else "%s (ошибка)" % path.get_file(), func() -> void: _start_custom(path))
-		b.disabled = level == null
-		list.add_child(b)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var play := UI.button(level.name if level else "%s (ошибка в файле)" % path.get_file(), func() -> void: _start_custom(path))
+		play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		play.disabled = level == null
+		row.add_child(play)
+		var edit := UI.button("Изменить", func() -> void: _open_editor(path), 150.0)
+		edit.add_theme_font_size_override("font_size", 22)
+		row.add_child(edit)
+		var del := UI.button("Удалить", func() -> void: pass, 140.0)
+		del.add_theme_font_size_override("font_size", 22)
+		del.pressed.connect(func() -> void:
+			if del.text != "Точно?":
+				del.text = "Точно?"
+				del.add_theme_color_override("font_color", C.COLOR_MAGENTA)
+				return
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+			_rebuild_custom())
+		row.add_child(del)
+		list.add_child(row)
 	col.add_child(scroll)
 	col.add_child(UI.button("Назад", func() -> void: _show("main")))
 	return col
+
+
+func _rebuild_custom() -> void:
+	var holder: Control = _screens["custom"].get_parent()
+	var body := holder.get_parent()
+	holder.queue_free()
+	_screens["custom"] = _build_custom()
+	body.add_child(UI.centered(_screens["custom"]))
+	_show("custom")
+
+
+func _open_editor(path: String) -> void:
+	GameState.editor_path = path
+	GameState.editor_draft = {}
+	get_tree().change_scene_to_file(EDITOR_SCENE)
 
 
 # --- Запуск игры ------------------------------------------------------------
@@ -210,6 +243,7 @@ func _campaign_paths() -> PackedStringArray:
 func _start_campaign(index: int) -> void:
 	GameState.mode = GameState.Mode.CAMPAIGN
 	GameState.start_level = index
+	GameState.return_to_editor = false
 	GameState.custom_level_path = ""
 	get_tree().change_scene_to_file(GAME_SCENE)
 
@@ -218,4 +252,5 @@ func _start_custom(path: String) -> void:
 	GameState.mode = GameState.Mode.CUSTOM
 	GameState.start_level = 0
 	GameState.custom_level_path = path
+	GameState.return_to_editor = false
 	get_tree().change_scene_to_file(GAME_SCENE)

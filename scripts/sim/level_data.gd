@@ -104,7 +104,46 @@ func validate() -> Array[String]:
 	var limit := gold_limit(stats["total"])
 	if stats["gold"] > limit:
 		errors.append("золотых кирпичей %d, допустимо не более %d (3 %% от %d)" % [stats["gold"], limit, stats["total"]])
+	var walled := walled_in_bricks()
+	if not walled.is_empty():
+		errors.append("кирпичей замуровано металлом: %d — без бронебойного шарика до них не добраться" % walled.size())
 	return errors
+
+
+## Разрушаемые кирпичи, до которых шарик не доберётся без бронебойного бонуса:
+## заливка от нижнего края сетки по всем клеткам, кроме металла (4 соседа — между
+## металлическими кирпичами, стоящими углом к углу, шарик не проходит).
+func walled_in_bricks() -> Array[Vector2i]:
+	var rows := grid.size()
+	var reached := {}
+	var queue: Array[Vector2i] = []
+	if rows > 0:
+		for c in C.GRID_COLS:
+			if _cell(c, rows - 1) != "M":
+				queue.append(Vector2i(c, rows - 1))
+				reached[Vector2i(c, rows - 1)] = true
+	while not queue.is_empty():
+		var p: Vector2i = queue.pop_back()
+		for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var q: Vector2i = p + d
+			if q.x < 0 or q.x >= C.GRID_COLS or q.y < 0 or q.y >= rows or reached.has(q):
+				continue
+			if _cell(q.x, q.y) == "M":
+				continue
+			reached[q] = true
+			queue.append(q)
+	var out: Array[Vector2i] = []
+	for r in rows:
+		for c in C.GRID_COLS:
+			var ch := _cell(c, r)
+			if ch != "." and ch != "M" and VALID_CHARS.contains(ch) and not reached.has(Vector2i(c, r)):
+				out.append(Vector2i(c, r))
+	return out
+
+
+func _cell(c: int, r: int) -> String:
+	var row := grid[r]
+	return row[c] if c < row.length() else "."
 
 
 ## {total, destructible, gold, metal}
