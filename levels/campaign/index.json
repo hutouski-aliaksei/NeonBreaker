@@ -2,6 +2,8 @@
   "levels": [
     "01_neon_gate.json",
     "02_prototype.json",
-    "03_chrome_lattice.json"
+    "03_chrome_lattice.json",
+    "04_detonator.json",
+    "05_high_voltage.json"
   ]
 }

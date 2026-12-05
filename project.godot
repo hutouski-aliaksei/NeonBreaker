@@ -41,6 +41,18 @@ common/max_physics_steps_per_frame=16
 
 [rendering]
 
+textures/canvas_textures/default_texture_filter=3
+
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.027, 0.024, 0.059, 1)
+
+[gui]
+
+theme/custom_font="res://assets/fonts/Exo2.ttf"
+
+[importer_defaults]
+
+texture={
+"mipmaps/generate": true
+}

@@ -7,8 +7,9 @@ extends RefCounted
 const C := preload("res://scripts/core/game_config.gd")
 
 const FORMAT_VERSION := 1
-## Допустимые символы сетки: . — пусто, 1 — обычный, 2/3/4 — крепкий, G — золотой, M — металл.
-const VALID_CHARS := ".1234GM"
+## Допустимые символы сетки: . — пусто, 1 — обычный, 2/3/4 — крепкий, G — золотой, M — металл,
+## X — взрывной, I — невидимый, E — электрический.
+const VALID_CHARS := ".1234GMXIE"
 const SPEED_MIN := 0.5
 const SPEED_MAX := 2.0
 const NAME_MAX_LENGTH := 40

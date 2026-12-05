@@ -8,7 +8,11 @@ extends RefCounted
 const C := preload("res://scripts/core/game_config.gd")
 
 enum State { READY, PLAYING, LEVEL_CLEARED, GAME_OVER }
-enum Ev { LAUNCH, WALL, PADDLE, BRICK_HIT, BRICK_DESTROYED, METAL_HIT, BALL_LOST, LIFE_LOST, LEVEL_CLEARED, GAME_OVER }
+enum Ev {
+	LAUNCH, WALL, PADDLE, BRICK_HIT, BRICK_DESTROYED, BRICK_REVEALED, METAL_HIT, EXPLOSION,
+	DISCHARGE,
+	BALL_LOST, LIFE_LOST, LEVEL_CLEARED, GAME_OVER,
+}
 
 ## Шарик за один подшаг проходит не больше этого расстояния — не проскакивает сквозь кирпичи.
 const SUBSTEP_MAX_DIST := 3.0
@@ -25,6 +29,15 @@ const SCORE_NORMAL := 10
 const SCORE_PER_HIT := 10
 const SCORE_GOLD := 50
 const SCORE_METAL := 100
+const SCORE_EXPLOSIVE := 20
+const SCORE_INVISIBLE := 30
+const SCORE_ELECTRIC := 25
+## Урон взрыва каждому из 8 соседних кирпичей (металл не повреждается).
+const EXPLOSION_DAMAGE := 1
+## Электрический разряд уничтожает столько случайных кирпичей (металл не трогает)…
+const DISCHARGE_TARGETS := 6
+## …в радиусе стольких клеток от разрядившегося кирпича (по прямой, в клетках сетки).
+const DISCHARGE_RADIUS := 4.0
 const SCORE_LEVEL_CLEAR := 500
 const SCORE_PER_LIFE := 100
 const COMBO_STEP := 0.1
@@ -343,21 +356,31 @@ func _alive_at(col: int, row: int) -> bool:
 
 
 func _hit_brick(brick: SimBrick, ball: SimBall) -> void:
-	var center := brick.rect.get_center()
 	if brick.type == SimBrick.Type.METAL:
 		if ball.pierce:
 			_destroy_brick(brick, SCORE_METAL)
 		else:
-			_emit(Ev.METAL_HIT, center, {"brick": brick})
+			_emit(Ev.METAL_HIT, brick.rect.get_center(), {"brick": brick})
 		return
+	if _damage_brick(brick, ball.damage):
+		_chain_reaction(brick)
 
+
+## Наносит урон разрушаемому кирпичу. Возвращает true, если кирпич разрушен.
+func _damage_brick(brick: SimBrick, damage: int) -> bool:
+	if not brick.alive or not brick.is_destructible():
+		return false
 	_stall_timer = 0.0
-	var dmg := mini(ball.damage, brick.hp)
+	var center := brick.rect.get_center()
+	var dmg := mini(damage, brick.hp)
 	brick.hp -= dmg
+	if not brick.revealed:
+		brick.revealed = true
+		_emit(Ev.BRICK_REVEALED, center, {"brick": brick})
 	if brick.hp > 0:
-		_add_score(SCORE_PER_HIT * dmg)
-		_emit(Ev.BRICK_HIT, center, {"brick": brick})
-		return
+		var gained := _add_score(SCORE_PER_HIT * dmg)
+		_emit(Ev.BRICK_HIT, center, {"brick": brick, "points": gained})
+		return false
 
 	var points := SCORE_NORMAL
 	match brick.type:
@@ -365,14 +388,78 @@ func _hit_brick(brick: SimBrick, ball: SimBall) -> void:
 			points = SCORE_PER_HIT * dmg + SCORE_PER_HIT * brick.max_hp
 		SimBrick.Type.GOLD:
 			points = SCORE_GOLD
+		SimBrick.Type.EXPLOSIVE:
+			points = SCORE_EXPLOSIVE
+		SimBrick.Type.INVISIBLE:
+			points = SCORE_INVISIBLE
+		SimBrick.Type.ELECTRIC:
+			points = SCORE_ELECTRIC
 	_destroy_brick(brick, points)
+	return true
+
+
+## Срабатывание особых кирпичей после разрушения (очередь — без рекурсии):
+## взрывной — каждый из 8 соседей получает EXPLOSION_DAMAGE;
+## электрический — разряд уничтожает до DISCHARGE_TARGETS случайных кирпичей в радиусе.
+## Разрушенные при этом взрывные и электрические срабатывают следом (цепная реакция).
+func _chain_reaction(first: SimBrick) -> void:
+	var queue: Array[SimBrick] = [first]
+	while not queue.is_empty():
+		var b: SimBrick = queue.pop_front()
+		match b.type:
+			SimBrick.Type.EXPLOSIVE:
+				_emit(Ev.EXPLOSION, b.rect.get_center(), {"brick": b})
+				for dr in range(-1, 2):
+					for dc in range(-1, 2):
+						if dr == 0 and dc == 0:
+							continue
+						var n := brick_at(b.col + dc, b.row + dr)
+						if n and _damage_brick(n, EXPLOSION_DAMAGE):
+							queue.append(n)
+			SimBrick.Type.ELECTRIC:
+				var targets := _discharge_targets(b)
+				var points: Array[Vector2] = []
+				for t in targets:
+					points.append(t.rect.get_center())
+				_emit(Ev.DISCHARGE, b.rect.get_center(), {"brick": b, "targets": points})
+				for t in targets:
+					if _damage_brick(t, t.hp):
+						queue.append(t)
+
+
+## Случайные живые разрушаемые кирпичи в радиусе разряда (не больше DISCHARGE_TARGETS).
+func _discharge_targets(source: SimBrick) -> Array[SimBrick]:
+	var pool: Array[SimBrick] = []
+	var reach := int(DISCHARGE_RADIUS)
+	for dr in range(-reach, reach + 1):
+		for dc in range(-reach, reach + 1):
+			if (dr == 0 and dc == 0) or Vector2(dc, dr).length() > DISCHARGE_RADIUS:
+				continue
+			var n := brick_at(source.col + dc, source.row + dr)
+			if n and n.alive and n.is_destructible():
+				pool.append(n)
+	# Частичное перемешивание Фишера — Йетса через собственный rng (детерминированно по seed).
+	var count := mini(DISCHARGE_TARGETS, pool.size())
+	for i in count:
+		var j := rng.randi_range(i, pool.size() - 1)
+		var tmp := pool[i]
+		pool[i] = pool[j]
+		pool[j] = tmp
+	return pool.slice(0, count)
+
+
+## Кирпич в клетке сетки (живой или нет) или null.
+func brick_at(col: int, row: int) -> SimBrick:
+	if row < 0 or row >= _grid.size() or col < 0 or col >= C.GRID_COLS:
+		return null
+	return _grid[row][col]
 
 
 func _destroy_brick(brick: SimBrick, points: int) -> void:
 	brick.alive = false
 	combo += 1
-	_add_score(points)
-	_emit(Ev.BRICK_DESTROYED, brick.rect.get_center(), {"brick": brick})
+	var gained := _add_score(points)
+	_emit(Ev.BRICK_DESTROYED, brick.rect.get_center(), {"brick": brick, "points": gained})
 	if brick.is_destructible():
 		_remaining -= 1
 		if _remaining <= 0:
@@ -381,8 +468,11 @@ func _destroy_brick(brick: SimBrick, points: int) -> void:
 			_emit(Ev.LEVEL_CLEARED, Vector2.ZERO)
 
 
-func _add_score(points: int) -> void:
-	score += roundi(points * combo_multiplier())
+## Начисляет очки с учётом комбо, возвращает начисленное.
+func _add_score(points: int) -> int:
+	var gained := roundi(points * combo_multiplier())
+	score += gained
+	return gained
 
 
 ## Не даёт шарику лететь слишком полого или почти вертикально (защита от зацикливания).

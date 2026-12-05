@@ -1,6 +1,7 @@
 extends Node2D
-## Игровая сцена: связывает симуляцию, ввод и отрисовку.
-## Вся логика — в Simulation; здесь только ввод, отображение состояния и простые эффекты.
+## Игровая сцена: связывает симуляцию, ввод, отрисовку поля и надписи.
+## Логика — в Simulation, отрисовка поля и эффекты — в FieldRenderer;
+## здесь ход игры (уровни, пауза, рестарт), ввод и тексты.
 ##
 ## Флаги запуска (после «--»):
 ##   --autoplay          планкой управляет бот (демо);
@@ -8,11 +9,11 @@ extends Node2D
 
 const C := preload("res://scripts/core/game_config.gd")
 const Background := preload("res://scripts/view/neon_background.gd")
+const FieldRenderer := preload("res://scripts/view/field_renderer.gd")
+const Scanlines := preload("res://scripts/view/scanlines.gd")
 
 ## Запасной уровень, если файл уровня не загрузился (чтобы игра не падала).
 const FALLBACK_GRID := ["............", "111111111111", "111111111111"]
-const TRAIL_LENGTH := 8
-const MAX_PARTICLES := 400
 
 var _sim: Simulation
 var _paused := false
@@ -21,9 +22,8 @@ var _autopilot: Autopilot = null
 ## Пути уровней текущего прохождения (кампания или один файл из --level).
 var _level_paths := PackedStringArray()
 var _campaign_done := false
-var _row_colors: Array = C.PALETTES["neon"]
 
-var _field: Node2D
+var _field: FieldRenderer
 var _field_origin := Vector2.ZERO
 var _score_label: Label
 var _combo_label: Label
@@ -31,31 +31,28 @@ var _level_label: Label
 var _overlay: Label
 var _notice: Label
 
-# Эффекты (только отображение).
-var _particles: Array[Dictionary] = []
-var _flashes := {}  # SimBrick -> оставшееся время вспышки
-var _trails := {}   # SimBall -> Array[Vector2]
-var _paddle_flash := 0.0
 var _shake := 0.0
 var _time := 0.0
 var _notice_time := 0.0
+var _combo_pulse := 0.0
 
 
 func _ready() -> void:
 	add_child(Background.new())
 
-	_field = Node2D.new()
+	_field = FieldRenderer.new()
 	_field.name = "Field"
 	add_child(_field)
-	_field.draw.connect(_draw_field)
 
-	_score_label = _make_label(Vector2(C.WALL, 16), 34, C.COLOR_YELLOW)
-	_level_label = _make_label(Vector2(0, 26), 20, C.COLOR_CHROME, HORIZONTAL_ALIGNMENT_CENTER)
-	_combo_label = _make_label(Vector2(0, 640), 30, C.COLOR_YELLOW, HORIZONTAL_ALIGNMENT_CENTER)
-	_overlay = _make_label(Vector2(0, 760), 30, C.COLOR_CYAN, HORIZONTAL_ALIGNMENT_CENTER)
-	_notice = _make_label(Vector2(C.WALL, 1200), 18, C.COLOR_ORANGE, HORIZONTAL_ALIGNMENT_CENTER)
+	_score_label = _make_label(Vector2(C.WALL, 12), 36, C.COLOR_YELLOW, HORIZONTAL_ALIGNMENT_LEFT, Fonts.BOLD)
+	_level_label = _make_label(Vector2(0, 26), 20, C.COLOR_CHROME, HORIZONTAL_ALIGNMENT_CENTER, Fonts.MEDIUM)
+	_combo_label = _make_label(Vector2(0, 640), 32, C.COLOR_YELLOW, HORIZONTAL_ALIGNMENT_CENTER, Fonts.BLACK)
+	_overlay = _make_label(Vector2(0, 760), 32, C.COLOR_CYAN, HORIZONTAL_ALIGNMENT_CENTER, Fonts.SEMIBOLD)
+	_notice = _make_label(Vector2(C.WALL, 1200), 18, C.COLOR_ORANGE, HORIZONTAL_ALIGNMENT_CENTER, Fonts.MEDIUM)
 	_notice.size = Vector2(C.PLAY_RECT.size.x, 0)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	add_child(Scanlines.new())
 
 	_parse_args()
 
@@ -96,11 +93,10 @@ func _start_game() -> void:
 
 func _start_level(lives: int, score: int) -> void:
 	var level := _load_level(GameState.level_index)
-	_row_colors = C.PALETTES.get(level.palette, C.PALETTES["neon"])
 	_sim = Simulation.new(level, randi(), lives, score)
-	_particles.clear()
-	_flashes.clear()
-	_trails.clear()
+	_field.sim = _sim
+	_field.row_colors = C.PALETTES.get(level.palette, C.PALETTES["neon"])
+	_field.reset()
 	_level_label.text = "УРОВЕНЬ %d · %s" % [GameState.level_index + 1, level.name]
 	_sync_state()
 
@@ -165,6 +161,7 @@ func _on_launch() -> void:
 func _on_pause() -> void:
 	if _sim.state == Simulation.State.READY or _sim.state == Simulation.State.PLAYING:
 		_paused = not _paused
+		_field.paused = _paused
 
 
 func _on_notice(text: String, duration := 3.0) -> void:
@@ -180,53 +177,45 @@ func _sync_state() -> void:
 
 
 func _on_sim_event(e: Dictionary) -> void:
+	_field.handle_event(e)
 	match e["type"]:
-		Simulation.Ev.BRICK_HIT, Simulation.Ev.METAL_HIT:
-			_flashes[e["brick"]] = 0.15
 		Simulation.Ev.BRICK_DESTROYED:
-			var brick: SimBrick = e["brick"]
-			_flashes.erase(brick)
-			_spawn_burst(e["pos"], _brick_color(brick), 14)
-		Simulation.Ev.PADDLE:
-			_paddle_flash = 0.2
+			_shake = maxf(_shake, 2.5)
+			if _sim.combo >= 3:
+				_combo_pulse = 1.0
+		Simulation.Ev.EXPLOSION:
+			_shake = maxf(_shake, 9.0)
+		Simulation.Ev.DISCHARGE:
+			_shake = maxf(_shake, 6.0)
 		Simulation.Ev.LIFE_LOST:
-			_shake = 14.0
-			_trails.clear()
+			_shake = 16.0
 		Simulation.Ev.LEVEL_CLEARED:
-			_shake = 6.0
+			_shake = 8.0
 
 
 # --- Кадр ----------------------------------------------------------------
 
 func _process(delta: float) -> void:
 	_time += delta
-	_paddle_flash = maxf(0.0, _paddle_flash - delta)
 	_shake = maxf(0.0, _shake - delta * 40.0)
+	_combo_pulse = maxf(0.0, _combo_pulse - delta * 4.0)
 	_notice_time = maxf(0.0, _notice_time - delta)
 	_notice.visible = _notice_time > 0.0
-
-	for brick in _flashes.keys():
-		_flashes[brick] -= delta
-		if _flashes[brick] <= 0.0:
-			_flashes.erase(brick)
-
-	if not _paused:
-		_update_particles(delta)
-		_update_trails()
 
 	var shake := Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake if _shake > 0.0 else Vector2.ZERO
 	_field.position = _field_origin + shake
 
 	_update_labels()
 	_update_mouse_mode()
-	_field.queue_redraw()
 
 
 func _update_labels() -> void:
 	_score_label.text = "%07d" % _sim.score
-	var mult := _sim.combo_multiplier()
 	_combo_label.visible = _sim.combo >= 3 and not _paused
-	_combo_label.text = "КОМБО ×%.1f" % mult
+	_combo_label.text = "КОМБО ×%.1f" % _sim.combo_multiplier()
+	var pulse := 1.0 + 0.25 * _combo_pulse
+	_combo_label.pivot_offset = _combo_label.size * 0.5
+	_combo_label.scale = Vector2(pulse, pulse)
 
 	var text := ""
 	if _paused:
@@ -259,9 +248,10 @@ func _layout() -> void:
 	_field.position = _field_origin
 
 
-func _make_label(pos: Vector2, font_size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+func _make_label(pos: Vector2, font_size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT, font_weight := Fonts.REGULAR) -> Label:
 	var label := Label.new()
 	label.position = pos
+	label.add_theme_font_override("font", Fonts.weight(font_weight))
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
 	label.add_theme_color_override("font_outline_color", Color(C.COLOR_BG, 0.9))
@@ -271,124 +261,3 @@ func _make_label(pos: Vector2, font_size: int, color: Color, align := HORIZONTAL
 		label.size = Vector2(C.FIELD_SIZE.x, 0)
 	_field.add_child(label)
 	return label
-
-
-# --- Эффекты -------------------------------------------------------------
-
-func _spawn_burst(pos: Vector2, color: Color, count: int) -> void:
-	for i in count:
-		if _particles.size() >= MAX_PARTICLES:
-			_particles.pop_front()
-		var v := Vector2.from_angle(randf() * TAU) * randf_range(60.0, 260.0)
-		_particles.append({"p": pos, "v": v, "c": color, "t": 0.0, "life": randf_range(0.35, 0.7)})
-
-
-func _update_particles(delta: float) -> void:
-	for i in range(_particles.size() - 1, -1, -1):
-		var p: Dictionary = _particles[i]
-		p["t"] += delta
-		if p["t"] >= p["life"]:
-			_particles.remove_at(i)
-			continue
-		p["v"] = p["v"] * (1.0 - 2.5 * delta) + Vector2(0, 300) * delta
-		p["p"] += p["v"] * delta
-
-
-func _update_trails() -> void:
-	var alive := {}
-	for ball in _sim.balls:
-		alive[ball] = true
-		var trail: Array = _trails.get(ball, [])
-		if ball.stuck:
-			trail.clear()
-		else:
-			trail.push_front(ball.pos)
-			if trail.size() > TRAIL_LENGTH:
-				trail.pop_back()
-		_trails[ball] = trail
-	for ball in _trails.keys():
-		if not alive.has(ball):
-			_trails.erase(ball)
-
-
-# --- Отрисовка поля ------------------------------------------------------
-
-func _draw_field() -> void:
-	var f := _field
-	f.draw_rect(Rect2(Vector2.ZERO, C.FIELD_SIZE), Color(C.COLOR_BG, 0.85))
-
-	# Стены: слева, сверху, справа (снизу стены нет).
-	var pr := C.PLAY_RECT
-	var w := C.WALL * 0.5
-	var tl := Vector2(pr.position.x - w, pr.position.y - w)
-	var tr := Vector2(pr.end.x + w, pr.position.y - w)
-	NeonDraw.line(f, Vector2(tl.x, C.FIELD_SIZE.y), tl, C.COLOR_CYAN, 4.0)
-	NeonDraw.line(f, tl, tr, C.COLOR_CYAN, 4.0)
-	NeonDraw.line(f, tr, Vector2(tr.x, C.FIELD_SIZE.y), C.COLOR_CYAN, 4.0)
-
-	for brick in _sim.bricks:
-		if brick.alive:
-			_draw_brick(brick)
-
-	# Планка.
-	var paddle_color: Color = C.COLOR_CYAN.lerp(Color.WHITE, _paddle_flash * 3.0)
-	NeonDraw.rect(f, _sim.paddle_rect(), paddle_color, 3.0, 0.35)
-
-	# Следы и шарики.
-	for ball in _sim.balls:
-		var trail: Array = _trails.get(ball, [])
-		for i in trail.size():
-			var k := 1.0 - float(i + 1) / (TRAIL_LENGTH + 1)
-			f.draw_circle(trail[i], ball.radius * (0.4 + 0.6 * k), Color(C.COLOR_MAGENTA, 0.35 * k))
-		NeonDraw.circle(f, ball.pos, ball.radius, Color.WHITE)
-
-	for p in _particles:
-		var k: float = 1.0 - p["t"] / p["life"]
-		var s := 3.0 + 3.0 * k
-		f.draw_rect(Rect2(p["p"] - Vector2(s, s) * 0.5, Vector2(s, s)), Color(p["c"], k))
-
-	# Жизни — справа в полосе HUD.
-	var lives_shown := mini(_sim.lives, C.MAX_LIVES)
-	for i in lives_shown:
-		var center := Vector2(C.FIELD_SIZE.x - C.WALL - 12 - i * 28, 40)
-		NeonDraw.circle(f, center, 8.0, C.COLOR_LIME)
-
-	if _paused:
-		f.draw_rect(Rect2(Vector2.ZERO, C.FIELD_SIZE), Color(C.COLOR_BG, 0.6))
-
-
-func _draw_brick(brick: SimBrick) -> void:
-	var r := brick.rect.grow(-3.0)
-	var color := _brick_color(brick)
-	var fill := 0.28
-	match brick.type:
-		SimBrick.Type.STRONG:
-			fill = 0.15 + 0.15 * brick.hp
-		SimBrick.Type.GOLD:
-			fill = 0.35 + 0.15 * sin(_time * 5.0 + brick.col)
-	var flash: float = _flashes.get(brick, 0.0)
-	if flash > 0.0:
-		color = color.lerp(Color.WHITE, 0.7)
-		fill = 0.8
-	NeonDraw.rect(_field, r, color, 2.0, fill)
-
-	match brick.type:
-		SimBrick.Type.STRONG:
-			# Точки — сколько ударов осталось.
-			for i in brick.hp:
-				var x := r.get_center().x + (i - (brick.hp - 1) * 0.5) * 9.0
-				_field.draw_rect(Rect2(x - 2.5, r.get_center().y - 2.5, 5, 5), Color.WHITE)
-		SimBrick.Type.METAL:
-			_field.draw_line(r.position + Vector2(6, r.size.y - 4), r.position + Vector2(18, 4), Color(Color.WHITE, 0.6), 2.0)
-			_field.draw_line(r.position + Vector2(16, r.size.y - 4), r.position + Vector2(28, 4), Color(Color.WHITE, 0.35), 2.0)
-
-
-func _brick_color(brick: SimBrick) -> Color:
-	match brick.type:
-		SimBrick.Type.STRONG:
-			return C.COLOR_PURPLE.lerp(C.COLOR_MAGENTA, 0.25)
-		SimBrick.Type.GOLD:
-			return C.COLOR_GOLD
-		SimBrick.Type.METAL:
-			return C.COLOR_CHROME
-	return _row_colors[brick.row % _row_colors.size()]

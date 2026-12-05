@@ -2,7 +2,7 @@ class_name SimBrick
 extends RefCounted
 ## Кирпич в симуляции. Только данные, без отрисовки.
 
-enum Type { NORMAL, STRONG, GOLD, METAL }
+enum Type { NORMAL, STRONG, GOLD, METAL, EXPLOSIVE, INVISIBLE, ELECTRIC }
 
 var type: Type = Type.NORMAL
 var col := 0
@@ -11,6 +11,8 @@ var rect := Rect2()
 var hp := 1
 var max_hp := 1
 var alive := true
+## Невидимый кирпич скрыт до первого попадания (или задевшего его взрыва).
+var revealed := true
 
 
 static func from_char(ch: String, p_col: int, p_row: int, p_rect: Rect2) -> SimBrick:
@@ -28,6 +30,14 @@ static func from_char(ch: String, p_col: int, p_row: int, p_rect: Rect2) -> SimB
 			b.type = Type.GOLD
 		"M":
 			b.type = Type.METAL
+		"X":
+			b.type = Type.EXPLOSIVE
+		"E":
+			b.type = Type.ELECTRIC
+		"I":
+			b.type = Type.INVISIBLE
+			b.max_hp = 2
+			b.revealed = false
 		_:
 			return null
 	b.hp = b.max_hp
