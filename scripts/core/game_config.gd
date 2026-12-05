@@ -30,9 +30,9 @@ const PADDLE_KEY_SPEED := 900.0
 const BALL_RADIUS_SMALL := 6.0
 const BALL_RADIUS_NORMAL := 9.0
 const BALL_RADIUS_BIG := 15.0
-const BALL_BASE_SPEED := 520.0
-const BALL_MIN_SPEED := 360.0
-const BALL_MAX_SPEED := 1100.0
+const BALL_BASE_SPEED := 624.0
+const BALL_MIN_SPEED := 430.0
+const BALL_MAX_SPEED := 1250.0
 const PADDLE_MAX_BOUNCE_DEG := 60.0
 
 # --- Жизни ---
