@@ -622,6 +622,76 @@ def gen_skyline():
     c.save("skyline.png")
 
 
+# --- Значок приложения ------------------------------------------------------
+
+def icon_canvas(px):
+    """Значок: 256 логических единиц, отрисовка в px × px."""
+    c = Canvas(256, 256, scale=px / 256.0)
+    return c
+
+
+def draw_icon(px):
+    c = icon_canvas(px)
+    d_bg = sd_round_box(c.x, c.y, 128, 128, 120, 120, 44)
+    # Фон: тёмный скруглённый квадрат с лёгким фиолетовым градиентом и неоновой рамкой.
+    v = np.clip(c.y / 256.0, 0, 1)
+    bg = lerp_colors([(0.0, (0.09, 0.05, 0.18)), (1.0, (0.02, 0.02, 0.06))], v)
+    c.over(bg, c.aa(d_bg))
+    c.over((0.0, 0.94, 1.0), c.aa(np.abs(d_bg + 5) - 2.2) * 0.85)
+    c.over((0.0, 0.94, 1.0), glow(d_bg + 5, 5.0, 0.35, 16) * (d_bg + 5 > 0) * (d_bg < 0))
+    # Три ряда кирпичей.
+    colors = [(1.0, 0.17, 0.84), (1.0, 0.48, 0.0), (1.0, 0.9, 0.0)]
+    for row, col in enumerate(colors):
+        for i in range(4):
+            cx = 58 + i * 46.7
+            cy = 66 + row * 30
+            db = sd_round_box(c.x, c.y, cx, cy, 19, 10, 3.5)
+            c.over(col, glow(db, 3.0, 0.5, 10) * (db > 0) * (d_bg < -8))
+            c.over(col, c.aa(db) * 0.45)
+            c.over(col, c.aa(np.abs(db) - 1.6))
+            c.over((1, 1, 1), c.aa(np.abs(db) - 0.6) * 0.7)
+    # Шарик со свечением.
+    dball = sd_circle(c.x, c.y, 150, 165, 11)
+    c.over((0.35, 0.9, 1.0), glow(dball, 7.0, 0.9, 30) * (dball > 0) * (d_bg < -8))
+    c.over((0.75, 0.95, 1.0), c.aa(dball))
+    c.over((1, 1, 1), c.aa(sd_circle(c.x, c.y, 146, 161, 4.5)))
+    # Планка.
+    dp = sd_round_box(c.x, c.y, 128, 204, 54, 9, 9)
+    c.over((1.0, 0.17, 0.84), glow(dp, 5.0, 0.7, 18) * (dp > 0) * (d_bg < -8))
+    c.over((0.0, 0.94, 1.0), c.aa(dp) * 0.5)
+    c.over((0.0, 0.94, 1.0), c.aa(np.abs(dp) - 2.0))
+    c.over((1, 1, 1), c.aa(np.abs(dp) - 0.7) * 0.8)
+    # Вне скруглённого квадрата — прозрачно.
+    c.a = c.a * c.aa(d_bg + 0.5)
+    return c
+
+
+def gen_icon():
+    """icon.png (512) для Godot и icon.ico (16…256, PNG внутри) для exe под Windows."""
+    big = draw_icon(512)
+    save_png(os.path.join(ROOT, "icon.png"), big.rgb, big.a)
+    print("  icon.png                     512x512")
+    entries = []
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        cv = draw_icon(size)
+        tmp = os.path.join(ROOT, f".icon_{size}.png")
+        save_png(tmp, cv.rgb, cv.a)
+        with open(tmp, "rb") as f:
+            entries.append((size, f.read()))
+        os.remove(tmp)
+    header = struct.pack("<HHH", 0, 1, len(entries))
+    offset = 6 + 16 * len(entries)
+    dir_bytes = b""
+    data = b""
+    for size, png in entries:
+        s = 0 if size >= 256 else size
+        dir_bytes += struct.pack("<BBBBHHII", s, s, 0, 0, 1, 32, len(png), offset + len(data))
+        data += png
+    with open(os.path.join(ROOT, "icon.ico"), "wb") as f:
+        f.write(header + dir_bytes + data)
+    print("  icon.ico                     16…256")
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -646,6 +716,7 @@ def main():
     gen_life()
     gen_frame()
     gen_skyline()
+    gen_icon()
     print("Готово.")
 
 

@@ -11,12 +11,14 @@ config_version=5
 [application]
 
 config/name="Neon Breaker"
-config/description="Neon cyberpunk breakout"
-config/version="0.1.0"
+config/description="Неоновый арканоид"
+config/version="1.0.0"
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.027, 0.024, 0.059, 1)
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
+config/windows_native_icon="res://icon.ico"
+boot_splash/show_image=false
 
 [autoload]
 

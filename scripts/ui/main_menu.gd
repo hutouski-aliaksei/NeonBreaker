@@ -9,7 +9,6 @@ const Background := preload("res://scripts/view/neon_background.gd")
 const Scanlines := preload("res://scripts/view/scanlines.gd")
 const GAME_SCENE := "res://scenes/game.tscn"
 const EDITOR_SCENE := "res://scenes/editor.tscn"
-const VERSION := "0.8"
 
 var _screens := {}
 var _current := ""
@@ -62,7 +61,7 @@ func _ready() -> void:
 		_notice.text = t
 		_notice_time = 3.0)
 	var hints := "" if OS.has_feature("mobile") else "   ·   Esc — назад   ·   M — музыка   ·   F11 — полный экран"
-	var footer := UI.label("v%s%s" % [VERSION, hints], 18, Color(C.COLOR_CHROME, 0.5))
+	var footer := UI.label("v%s%s" % [ProjectSettings.get_setting("application/config/version", ""), hints], 18, Color(C.COLOR_CHROME, 0.5))
 	footer.custom_minimum_size = Vector2(0, 50)
 	root.add_child(footer)
 

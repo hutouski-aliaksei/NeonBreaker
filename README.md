@@ -50,6 +50,16 @@
 | `& $g --path . res://tools/campaign_sheet.tscn` | превью всей кампании: миниатюры 25 уровней |
 | `& $g --path . -- --level=res://levels/test/polygon.json` | пробный уровень «Полигон»: все типы кирпичей, много бонусов |
 
+## Сборка для Windows
+
+1. Один раз — шаблоны экспорта Godot 4.7.2 в `%APPDATA%\Godot\export_templates\4.7.2.stable\`
+   (редактор: «Редактор → Управление шаблонами экспорта → Загрузить»).
+2. Сборка: `powershell -ExecutionPolicy Bypass -File tools\build_windows.ps1`
+   → `build\windows\NeonBreaker.exe` (один файл, ресурсы внутри) и архив `build\NeonBreaker-<версия>-windows.zip`.
+
+Игре нужен только этот exe; сохранения и настройки лежат в `%APPDATA%\Godot\app_userdata\Neon Breaker\`.
+Значок генерируется вместе со спрайтами (`tools/gen_sprites.py` → `icon.png`, `icon.ico`).
+
 ## Этапы
 
 - [x] 0. Дизайн-документ
@@ -64,5 +74,5 @@
 - [x] 9. Конструктор уровней
 - [x] 10. Кампания (25 уровней) + бот-автотест проходимости
 - [x] 11. Бесконечный режим
-- [ ] 12. Сборка для Windows
+- [x] 12. Сборка для Windows
 - [ ] 13. Порт на Android
