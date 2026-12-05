@@ -7,6 +7,7 @@ extends Node2D
 ## Флаги запуска разработчика (после «--») перекрывают их:
 ##   --autoplay          планкой управляет бот (демо);
 ##   --level=<путь>      играть один уровень из файла (res://, user:// или путь на диске);
+##   --endless[=зерно]   бесконечный режим (зерно — чтобы повторить ту же партию);
 ##   --bonus-rain        режим разработчика: капсулы всех бонусов и штрафов падают по очереди
 ##                       (варп — последним); с --autoplay падают прямо на планку.
 
@@ -48,6 +49,8 @@ var _ui: Control
 var _overlay: Control
 ## Партия окончена и показан экран ввода имени / таблицы — клики по полю не перезапускают игру.
 var _end_screen := false
+## Бесконечный режим: зерно из флага --endless=N (0 — случайное на каждую партию).
+var _fixed_seed := 0
 ## Диагностика ввода (F3): какое устройство управляет и что его переключало.
 var _input_debug: Label
 var _input_log: Array[String] = []
@@ -105,6 +108,13 @@ func _parse_args() -> void:
 			_bonus_rain = true
 		elif arg.begins_with("--level="):
 			custom_level = arg.trim_prefix("--level=")
+		elif arg.begins_with("--endless"):
+			GameState.mode = GameState.Mode.ENDLESS
+			GameState.start_level = 0
+			_fixed_seed = arg.trim_prefix("--endless=").to_int() if arg.begins_with("--endless=") else 0
+	if GameState.mode == GameState.Mode.ENDLESS and custom_level == "":
+		_level_paths = PackedStringArray()
+		return
 	if custom_level != "":
 		GameState.start_level = 0
 	elif GameState.mode == GameState.Mode.CUSTOM and GameState.custom_level_path != "":
@@ -121,6 +131,8 @@ func _parse_args() -> void:
 
 
 func _start_game() -> void:
+	if GameState.mode == GameState.Mode.ENDLESS:
+		GameState.endless_seed = _fixed_seed if _fixed_seed != 0 else randi()
 	var first := clampi(GameState.start_level, 0, maxi(_level_paths.size() - 1, 0))
 	GameState.new_game(GameState.mode, first)
 	_campaign_done = false
@@ -143,7 +155,7 @@ func _start_level(lives: int, score: int) -> void:
 	_warped = false
 	_hud.sim = _sim
 	_hud.level_number = GameState.level_index + 1
-	_hud.level_count = _level_paths.size()
+	_hud.level_count = 0 if GameState.mode == GameState.Mode.ENDLESS else _level_paths.size()
 	_hud.level_name = level.name
 	_hud.reset_level()
 	_hud.set_card(Hud.Card.INTRO)
@@ -154,6 +166,8 @@ func _start_level(lives: int, score: int) -> void:
 
 ## Загружает уровень по номеру; при ошибке — запасной уровень и сообщение.
 func _load_level(index: int) -> LevelData:
+	if GameState.mode == GameState.Mode.ENDLESS:
+		return LevelGenerator.generate(index + 1, GameState.endless_seed)
 	var path := "(нет уровней)"
 	var errors: Array = ["список уровней пуст"]
 	if index < _level_paths.size():
@@ -232,6 +246,15 @@ func _on_launch() -> void:
 				pass  # итоги ещё «досчитываются» — случайный клик их не пропускает
 			elif GameState.mode == GameState.Mode.CUSTOM:
 				_show_end_screen()  # свой уровень — один: сразу «Заново» / «В меню (конструктор)»
+			elif GameState.mode == GameState.Mode.ENDLESS:
+				GameState.level_index += 1
+				var lives := _sim.lives
+				# Каждые 5 пройденных секторов — +1 жизнь.
+				if GameState.level_index % GameState.ENDLESS_LIFE_EVERY == 0 and lives < C.MAX_LIVES:
+					lives += 1
+					_on_notice("+1 жизнь за %d секторов" % GameState.ENDLESS_LIFE_EVERY)
+					Audio.play("extra_life", 1.0, -2.0, 0.0)
+				_start_level(lives, _sim.score)
 			elif GameState.level_index + 1 >= _level_paths.size():
 				_campaign_done = true
 				_hud.set_card(Hud.Card.CAMPAIGN_DONE, _final_data())

@@ -15,6 +15,10 @@ var level_index: int = 0
 var start_level: int = 0
 ## Путь своего уровня (режим CUSTOM).
 var custom_level_path := ""
+## Зерно партии бесконечного режима (уровни генерируются из него и номера).
+var endless_seed := 0
+## Бесконечный режим: каждые столько пройденных секторов — +1 жизнь.
+const ENDLESS_LIFE_EVERY := 5
 ## Сколько уровней кампании открыто (не меньше 1).
 var unlocked_levels: int = 1
 

@@ -33,9 +33,12 @@
 | `& $g --headless --path . --script res://tools/leaderboard_test.gd` | тесты таблицы лидеров |
 | `& $g --headless --path . --script res://tools/editor_flow_test.gd` | тест пути «конструктор → тест-игра → обратно» |
 | `& $g --headless --path . --script res://tools/input_test.gd` | тест переключения устройства управления (мышь не перехватывает без движения) |
+| `& $g --headless --path . --script res://tools/generator_test.gd` | тесты генератора бесконечного режима (`-- --print=N` — показать уровни 1…N) |
+| `& $g --headless --path . --script res://tools/endless_test.gd -- --from=1 --to=40` | бот проходит сгенерированные уровни (`--seeds=N`) |
 | `& $g --path . -- --autoplay` | демо-режим: планкой управляет бот |
 | `& $g --path . -- --level=<файл>` | сыграть один уровень из файла |
 | `& $g --path . -- --bonus-rain` | режим разработчика: капсулы всех бонусов и штрафов падают по очереди |
+| `& $g --path . -- --endless=7` | бесконечный режим с заданным зерном (без числа — случайное) |
 | `python tools/gen_sprites.py` | перегенерировать спрайты в `assets/sprites/` (нужен только numpy) |
 | `python tools/gen_audio.py` | перегенерировать звуки и музыку в `assets/audio/` (numpy; `sfx` или `music` — только часть) |
 | `& $g --path . res://tools/sprite_sheet.tscn` | превью-лист всех спрайтов |
@@ -60,6 +63,6 @@
 - [x] 8. Меню, настройки, таблица лидеров, сохранения
 - [x] 9. Конструктор уровней
 - [x] 10. Кампания (25 уровней) + бот-автотест проходимости
-- [ ] 11. Бесконечный режим
+- [x] 11. Бесконечный режим
 - [ ] 12. Сборка для Windows
 - [ ] 13. Порт на Android

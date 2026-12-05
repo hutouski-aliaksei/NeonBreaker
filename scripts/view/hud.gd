@@ -214,7 +214,7 @@ func _draw_left_panel() -> void:
 	y += 48.0
 	_text(Vector2(x, y), "%d" % level_number, 44, C.COLOR_CYAN, Fonts.BOLD)
 	var num_w := Fonts.weight(Fonts.BOLD).get_string_size("%d" % level_number, HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x
-	_text(Vector2(x + num_w + 8, y), "/ %d" % level_count, 24, Color(C.COLOR_CYAN, 0.6), Fonts.MEDIUM)
+	_text(Vector2(x + num_w + 8, y), "/ %s" % ("∞" if level_count <= 0 else str(level_count)), 24, Color(C.COLOR_CYAN, 0.6), Fonts.MEDIUM)
 	y += 34.0
 	_text(Vector2(x, y), level_name, _fit_size(level_name, 22, w), Color(1, 1, 1, 0.9), Fonts.MEDIUM)
 

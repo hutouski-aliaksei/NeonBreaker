@@ -23,7 +23,7 @@ var _time := 0.0
 
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
-		if arg == "--autoplay" or arg == "--bonus-rain" or arg.begins_with("--level="):
+		if arg == "--autoplay" or arg == "--bonus-rain" or arg.begins_with("--level=") or arg.begins_with("--endless"):
 			get_tree().change_scene_to_file.call_deferred(GAME_SCENE)
 			return
 
@@ -139,9 +139,7 @@ func _build_main() -> Control:
 		col.add_child(UI.button("Продолжить · уровень %d" % unlocked, func() -> void: _start_campaign(unlocked - 1)))
 	col.add_child(UI.button("Новая игра", func() -> void: _start_campaign(0)))
 	col.add_child(UI.button("Выбор уровня", func() -> void: _show("levels")))
-	var endless := UI.button("Бесконечный режим · скоро", func() -> void: pass)
-	endless.disabled = true
-	col.add_child(endless)
+	col.add_child(UI.button("Бесконечный режим", _start_endless))
 	col.add_child(UI.button("Свои уровни и конструктор", func() -> void: _show("custom")))
 	col.add_child(UI.button("Рекорды", func() -> void: _show("records")))
 	col.add_child(UI.button("Настройки", func() -> void: _show("settings")))
@@ -245,6 +243,14 @@ func _start_campaign(index: int) -> void:
 	GameState.start_level = index
 	GameState.return_to_editor = false
 	GameState.custom_level_path = ""
+	get_tree().change_scene_to_file(GAME_SCENE)
+
+
+func _start_endless() -> void:
+	GameState.mode = GameState.Mode.ENDLESS
+	GameState.start_level = 0
+	GameState.custom_level_path = ""
+	GameState.return_to_editor = false
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 
