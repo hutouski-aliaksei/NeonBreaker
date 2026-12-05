@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "author": "Neon Breaker",
+  "name": "Призраки",
+  "speed": 1.28,
+  "bonus_chance": 0.075,
+  "negative_share": 0.41,
+  "palette": "neon",
+  "grid": [
+    "............",
+    ".III....III.",
+    "IIIII..IIIII",
+    "I.I.I..I.I.I",
+    "IIIII..IIIII",
+    "I.I.I..I.I.I",
+    "............",
+    "333333333333",
+    "G222G22G222G"
+  ]
+}

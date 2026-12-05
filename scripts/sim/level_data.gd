@@ -13,7 +13,7 @@ const VALID_CHARS := ".1234GMXIE"
 const SPEED_MIN := 0.5
 const SPEED_MAX := 2.0
 const NAME_MAX_LENGTH := 40
-const GOLD_SHARE_MAX := 0.03
+const GOLD_SHARE_MAX := 0.12
 
 var name := "Без названия"
 var author := ""
@@ -103,7 +103,7 @@ func validate() -> Array[String]:
 		errors.append("нет разрушаемых кирпичей")
 	var limit := gold_limit(stats["total"])
 	if stats["gold"] > limit:
-		errors.append("золотых кирпичей %d, допустимо не более %d (3 %% от %d)" % [stats["gold"], limit, stats["total"]])
+		errors.append("золотых кирпичей %d, допустимо не более %d (12 %% от %d)" % [stats["gold"], limit, stats["total"]])
 	var walled := walled_in_bricks()
 	if not walled.is_empty():
 		errors.append("кирпичей замуровано металлом: %d — без бронебойного шарика до них не добраться" % walled.size())
@@ -166,7 +166,7 @@ func count_bricks() -> Dictionary:
 	return {"total": total, "destructible": destructible, "gold": gold, "metal": metal}
 
 
-## Сколько золотых кирпичей допустимо: 3 % от всех, но не меньше одного.
+## Сколько золотых кирпичей допустимо: 12 % от всех, но не меньше одного.
 static func gold_limit(total: int) -> int:
 	return maxi(1, int(total * GOLD_SHARE_MAX))
 

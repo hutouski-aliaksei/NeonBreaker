@@ -9,6 +9,8 @@ extends Node
 
 signal launch_requested
 signal pause_requested
+## Сменилось устройство управления (для диагностики, F3 в игре).
+signal source_changed(source: Source, reason: String)
 
 enum Source { NONE, KEYBOARD, MOUSE, GAMEPAD, TOUCH }
 
@@ -21,9 +23,17 @@ var pointer_position := Vector2.ZERO
 
 ## Перемещение пальца больше этого (px) — это перетаскивание, а не тап.
 const TAP_MAX_TRAVEL := 16.0
+## Мышь перехватывает управление у клавиатуры / геймпада / пальца, только если её реально
+## сдвинули на столько логических пикселей (≈11 пикселей окна 1440×900). Иначе «пустые»
+## события движения, которые Windows присылает без движения мыши (смена фокуса, видимости
+## курсора), и дрожание отключённого тачпада бросали планку под курсор.
+const MOUSE_TAKEOVER_TRAVEL := 16.0
 
 var _drag_dx := 0.0
 var _touch_travel := 0.0
+var _mouse_travel := 0.0
+## Последняя смена устройства: «устройство — причина» (для диагностики, F3 в игре).
+var last_switch := ""
 
 
 func _ready() -> void:
@@ -52,18 +62,21 @@ func _input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseMotion:
-		source = Source.MOUSE
 		pointer_position = event.position
+		if source != Source.MOUSE:
+			_mouse_travel += event.relative.length()
+			if _mouse_travel >= MOUSE_TAKEOVER_TRAVEL:
+				_set_source(Source.MOUSE, "мышь сдвинута на %d px" % roundi(_mouse_travel))
 	elif event is InputEventScreenDrag:
-		source = Source.TOUCH
+		_set_source(Source.TOUCH, "касание")
 		_drag_dx += event.relative.x
 		_touch_travel += event.relative.length()
 	elif event is InputEventKey and event.pressed:
 		if event.is_action(&"move_left") or event.is_action(&"move_right"):
-			source = Source.KEYBOARD
+			_set_source(Source.KEYBOARD, "клавиша %s" % event.as_text_physical_keycode())
 	elif event is InputEventJoypadButton or \
 			(event is InputEventJoypadMotion and absf(event.axis_value) >= STICK_DEADZONE):
-		source = Source.GAMEPAD
+		_set_source(Source.GAMEPAD, "геймпад %d: %s" % [event.device, event.as_text()])
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -76,16 +89,26 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"launch", false, true):
 		launch_requested.emit()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		source = Source.MOUSE
 		pointer_position = event.position
+		_set_source(Source.MOUSE, "клик мышью")
 		launch_requested.emit()
 	elif event is InputEventScreenTouch:
-		source = Source.TOUCH
+		_set_source(Source.TOUCH, "касание")
 		# Запуск — по короткому тапу (отпускание без заметного перетаскивания).
 		if event.pressed:
 			_touch_travel = 0.0
 		elif not event.canceled and _touch_travel < TAP_MAX_TRAVEL:
 			launch_requested.emit()
+
+
+func _set_source(s: Source, reason: String) -> void:
+	if s != Source.MOUSE:
+		_mouse_travel = 0.0
+	if s == source:
+		return
+	source = s
+	last_switch = "%s — %s" % [Source.keys()[s], reason]
+	source_changed.emit(s, reason)
 
 
 func _notification(what: int) -> void:

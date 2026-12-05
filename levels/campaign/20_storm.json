@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "author": "Neon Breaker",
+  "name": "Буря",
+  "speed": 1.36,
+  "bonus_chance": 0.068,
+  "negative_share": 0.42,
+  "palette": "neon",
+  "grid": [
+    "............",
+    "2X2E2X2E2X2E",
+    "333333333333",
+    "E2X2E2X2E2X2",
+    "222222222222",
+    "1111G11G1111",
+    "G1111111111G",
+    "............",
+    ".M..M..M..M."
+  ]
+}

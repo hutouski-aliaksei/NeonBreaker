@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "author": "Neon Breaker",
+  "name": "Реактор",
+  "speed": 1.3,
+  "bonus_chance": 0.073,
+  "negative_share": 0.41,
+  "palette": "toxic",
+  "grid": [
+    "............",
+    "G2222222222G",
+    "2MMM....MMM2",
+    "2M........M2",
+    "2..XXXXXX..2",
+    "2..XXXGXX..2",
+    "2..XXXXXX..2",
+    "2M........M2",
+    "2MMM....MMM2",
+    "22G222222222"
+  ]
+}

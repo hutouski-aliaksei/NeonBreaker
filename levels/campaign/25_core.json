@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "author": "Neon Breaker",
+  "name": "Ядро",
+  "speed": 1.45,
+  "bonus_chance": 0.06,
+  "negative_share": 0.45,
+  "palette": "toxic",
+  "grid": [
+    "IIIIIIIIIIII",
+    "33G333333333",
+    "3MMM....MMM3",
+    "3M22222222M3",
+    "3M2EXXXXE2M3",
+    "3.2XXXGXX2.3",
+    "3M2EXXXXE2M3",
+    "3M22222222M3",
+    "3MMM....MMM3",
+    "G2222222222G",
+    "............",
+    "..M..MM..M.."
+  ]
+}

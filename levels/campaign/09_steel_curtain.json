@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "author": "Neon Breaker",
+  "name": "Стальной занавес",
+  "speed": 1.15,
+  "bonus_chance": 0.087,
+  "negative_share": 0.37,
+  "palette": "neon",
+  "grid": [
+    "............",
+    "222222222222",
+    "333333333333",
+    "M..MM..MM..M",
+    "G1111111111G",
+    "11111GG11111",
+    "M..MM..MM..M"
+  ]
+}

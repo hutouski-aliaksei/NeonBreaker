@@ -75,9 +75,9 @@ func _test_gold_limit() -> void:
 	var errors: Array[String] = []
 	LevelLoader.parse_json('{"format": 1, "grid": ["GG1111111111"]}', errors)
 	_check(not errors.is_empty(), "2 золотых на 12 кирпичей — ошибка", errors)
-	# 100 кирпичей → лимит 3.
-	_check(LevelData.gold_limit(100) == 3 and LevelData.gold_limit(12) == 1 and LevelData.gold_limit(66) == 1,
-		"лимит золотых: 3 % от всех, минимум 1", [])
+	# 100 кирпичей → лимит 12.
+	_check(LevelData.gold_limit(100) == 12 and LevelData.gold_limit(12) == 1 and LevelData.gold_limit(66) == 7,
+		"лимит золотых: 12 % от всех, минимум 1", [])
 
 
 func _test_round_trip() -> void:

@@ -2,17 +2,17 @@
   "format": 1,
   "author": "Neon Breaker",
   "name": "Детонатор",
-  "speed": 1.05,
-  "bonus_chance": 0.1,
-  "negative_share": 0.33,
+  "speed": 1.06,
+  "bonus_chance": 0.095,
+  "negative_share": 0.35,
   "palette": "toxic",
   "grid": [
     "............",
     ".IIIIIIIIII.",
     "............",
-    "11X111111X11",
+    "G1X111111X1G",
     "1XXX1111XXX1",
-    "11X111111X11",
+    "11X11111GX11",
     "222222222222",
     "...M.G..M..."
   ]

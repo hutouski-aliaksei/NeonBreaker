@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "author": "Neon Breaker",
+  "name": "Ловушка",
+  "speed": 1.39,
+  "bonus_chance": 0.065,
+  "negative_share": 0.43,
+  "palette": "sunset",
+  "grid": [
+    "IIIIIIIIIIII",
+    "G1111111111G",
+    "............",
+    "MMM......MMM",
+    "222222222222",
+    "............",
+    "333333333333",
+    "1111G11G1111"
+  ]
+}

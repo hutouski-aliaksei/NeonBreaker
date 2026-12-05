@@ -4,6 +4,26 @@
     "02_prototype.json",
     "03_chrome_lattice.json",
     "04_detonator.json",
-    "05_high_voltage.json"
+    "05_high_voltage.json",
+    "06_checkers.json",
+    "07_pyramid.json",
+    "08_ghost_maze.json",
+    "09_steel_curtain.json",
+    "10_chain_reaction.json",
+    "11_wave.json",
+    "12_bastion.json",
+    "13_thunder_front.json",
+    "14_neon_city.json",
+    "15_hive.json",
+    "16_ghosts.json",
+    "17_reactor.json",
+    "18_zigzag.json",
+    "19_colonnade.json",
+    "20_storm.json",
+    "21_fortress.json",
+    "22_trap.json",
+    "23_supernova.json",
+    "24_last_line.json",
+    "25_core.json"
   ]
 }

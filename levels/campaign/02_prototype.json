@@ -2,17 +2,17 @@
   "format": 1,
   "author": "Neon Breaker",
   "name": "Прототип",
-  "speed": 1.0,
-  "bonus_chance": 0.1,
-  "negative_share": 0.32,
+  "speed": 1.02,
+  "bonus_chance": 0.098,
+  "negative_share": 0.34,
   "palette": "sunset",
   "grid": [
     "............",
     ".4........4.",
     "..33333333..",
     ".2222222222.",
-    "111111111111",
-    "11111G111111",
+    "G1111111111G",
+    "11111GG11111",
     "111111111111",
     "..M......M.."
   ]

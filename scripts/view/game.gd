@@ -48,6 +48,9 @@ var _ui: Control
 var _overlay: Control
 ## Партия окончена и показан экран ввода имени / таблицы — клики по полю не перезапускают игру.
 var _end_screen := false
+## Диагностика ввода (F3): какое устройство управляет и что его переключало.
+var _input_debug: Label
+var _input_log: Array[String] = []
 
 var _shake := 0.0
 var _time := 0.0
@@ -83,6 +86,7 @@ func _ready() -> void:
 
 	InputRouter.launch_requested.connect(_on_launch)
 	InputRouter.pause_requested.connect(_on_pause)
+	InputRouter.source_changed.connect(_on_source_changed)
 	Settings.notice_requested.connect(_on_notice)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
@@ -496,6 +500,7 @@ func _final_data() -> Dictionary:
 
 func _process(delta: float) -> void:
 	_time += delta
+	_update_input_debug()
 	_shake = maxf(0.0, _shake - delta * 40.0)
 	_combo_pulse = maxf(0.0, _combo_pulse - delta * 4.0)
 	_notice_time = maxf(0.0, _notice_time - delta)
@@ -554,3 +559,41 @@ func _make_label(pos: Vector2, font_size: int, color: Color, align := HORIZONTAL
 		label.size = Vector2(C.FIELD_SIZE.x, 0)
 	_field.add_child(label)
 	return label
+
+
+# --- Диагностика ввода (F3) --------------------------------------------------
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F3:
+		if _input_debug == null:
+			_input_debug = UI.label("", 18, C.COLOR_LIME, Fonts.MEDIUM, HORIZONTAL_ALIGNMENT_LEFT)
+			_input_debug.position = Vector2(12, 12)
+			add_child(_input_debug)
+		else:
+			_input_debug.visible = not _input_debug.visible
+		get_viewport().set_input_as_handled()
+
+
+func _on_source_changed(_s: InputRouter.Source, _reason: String) -> void:
+	_input_log.push_front("%6.1f с  %s" % [_time, InputRouter.last_switch])
+	if _input_log.size() > 5:
+		_input_log.pop_back()
+
+
+func _update_input_debug() -> void:
+	if _input_debug == null or not _input_debug.visible:
+		return
+	var lines := PackedStringArray([
+		"F3 · ДИАГНОСТИКА ВВОДА",
+		"Управляет: %s" % InputRouter.Source.keys()[InputRouter.source],
+		"Ось клавиш/стика: %+.2f" % InputRouter.get_axis(),
+		"Курсор: %.0f, %.0f  (по полю x = %.0f)" % [InputRouter.pointer_position.x, InputRouter.pointer_position.y,
+			InputRouter.pointer_position.x - _field_origin.x],
+		"Планка: x = %.0f" % _sim.paddle_x,
+		"",
+		"Последние переключения:",
+	])
+	lines.append_array(PackedStringArray(_input_log))
+	_input_debug.text = "
+".join(lines)
+
