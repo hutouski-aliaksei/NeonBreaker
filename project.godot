@@ -19,6 +19,8 @@ boot_splash/bg_color=Color(0.027, 0.024, 0.059, 1)
 config/icon="res://icon.png"
 config/windows_native_icon="res://icon.ico"
 boot_splash/show_image=false
+; Системная кнопка «Назад» на Android ставит игру на паузу (InputRouter), а не закрывает её.
+config/quit_on_go_back=false
 
 [autoload]
 
@@ -46,6 +48,7 @@ common/max_physics_steps_per_frame=16
 [rendering]
 
 textures/canvas_textures/default_texture_filter=3
+textures/vram_compression/import_etc2_astc=true
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"

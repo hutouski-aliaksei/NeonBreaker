@@ -624,21 +624,25 @@ def gen_skyline():
 
 # --- Значок приложения ------------------------------------------------------
 
-def icon_canvas(px):
-    """Значок: 256 логических единиц, отрисовка в px × px."""
-    c = Canvas(256, 256, scale=px / 256.0)
-    return c
+def icon_canvas(px, zoom=1.0):
+    """Значок: 256 логических единиц, отрисовка в px × px. zoom < 1 — содержимое мельче (по центру)."""
+    span = 256.0 / zoom
+    org = 128.0 - span / 2
+    return Canvas(span, span, origin=(org, org), scale=px / span)
 
 
-def draw_icon(px):
-    c = icon_canvas(px)
-    d_bg = sd_round_box(c.x, c.y, 128, 128, 120, 120, 44)
+def draw_icon(px, background=True, zoom=1.0):
+    """Значок. background=False — только содержимое на прозрачном (передний план адаптивного значка Android)."""
+    c = icon_canvas(px, zoom)
+    # Без фона: квадрат «бесконечный», рамки нет, обрезки по скруглению нет.
+    d_bg = sd_round_box(c.x, c.y, 128, 128, 120, 120, 44) if background else np.full(c.x.shape, -1000.0)
     # Фон: тёмный скруглённый квадрат с лёгким фиолетовым градиентом и неоновой рамкой.
-    v = np.clip(c.y / 256.0, 0, 1)
-    bg = lerp_colors([(0.0, (0.09, 0.05, 0.18)), (1.0, (0.02, 0.02, 0.06))], v)
-    c.over(bg, c.aa(d_bg))
-    c.over((0.0, 0.94, 1.0), c.aa(np.abs(d_bg + 5) - 2.2) * 0.85)
-    c.over((0.0, 0.94, 1.0), glow(d_bg + 5, 5.0, 0.35, 16) * (d_bg + 5 > 0) * (d_bg < 0))
+    if background:
+        v = np.clip(c.y / 256.0, 0, 1)
+        bg = lerp_colors([(0.0, (0.09, 0.05, 0.18)), (1.0, (0.02, 0.02, 0.06))], v)
+        c.over(bg, c.aa(d_bg))
+        c.over((0.0, 0.94, 1.0), c.aa(np.abs(d_bg + 5) - 2.2) * 0.85)
+        c.over((0.0, 0.94, 1.0), glow(d_bg + 5, 5.0, 0.35, 16) * (d_bg + 5 > 0) * (d_bg < 0))
     # Три ряда кирпичей.
     colors = [(1.0, 0.17, 0.84), (1.0, 0.48, 0.0), (1.0, 0.9, 0.0)]
     for row, col in enumerate(colors):
@@ -662,8 +666,28 @@ def draw_icon(px):
     c.over((0.0, 0.94, 1.0), c.aa(np.abs(dp) - 2.0))
     c.over((1, 1, 1), c.aa(np.abs(dp) - 0.7) * 0.8)
     # Вне скруглённого квадрата — прозрачно.
-    c.a = c.a * c.aa(d_bg + 0.5)
+    if background:
+        c.a = c.a * c.aa(d_bg + 0.5)
     return c
+
+
+def gen_android_icons():
+    """Значки Android: обычный 192 и адаптивный 432 (фон + передний план в безопасной зоне 66 %)."""
+    out = os.path.join(ROOT, "assets", "android")
+    os.makedirs(out, exist_ok=True)
+    main = draw_icon(192)
+    save_png(os.path.join(out, "icon_192.png"), main.rgb, main.a)
+    fg = draw_icon(432, background=False, zoom=0.62)
+    save_png(os.path.join(out, "icon_foreground_432.png"), fg.rgb, fg.a)
+    bg = Canvas(432, 432, scale=1.0)
+    v = np.clip(bg.y / 432.0, 0, 1)
+    bg.over(lerp_colors([(0.0, (0.09, 0.05, 0.18)), (1.0, (0.02, 0.02, 0.06))], v), np.ones(bg.x.shape))
+    # Неоновая рамка по краю безопасной зоны — видна на квадратных и круглых масках лаунчеров.
+    d = sd_round_box(bg.x, bg.y, 216, 216, 150, 150, 52)
+    bg.over((0.0, 0.94, 1.0), bg.aa(np.abs(d) - 3.0) * 0.8)
+    bg.over((0.0, 0.94, 1.0), glow(d, 8.0, 0.3, 30) * (d > 0))
+    save_png(os.path.join(out, "icon_background_432.png"), bg.rgb, bg.a)
+    print("  android: icon_192, icon_foreground_432, icon_background_432")
 
 
 def gen_icon():
@@ -717,6 +741,7 @@ def main():
     gen_frame()
     gen_skyline()
     gen_icon()
+    gen_android_icons()
     print("Готово.")
 
 

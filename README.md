@@ -60,6 +60,23 @@
 Игре нужен только этот exe; сохранения и настройки лежат в `%APPDATA%\Godot\app_userdata\Neon Breaker\`.
 Значок генерируется вместе со спрайтами (`tools/gen_sprites.py` → `icon.png`, `icon.ico`).
 
+## Сборка для Android
+
+Один раз нужны (уже установлены на машине разработки):
+- шаблоны экспорта Godot 4.7.2 (как для Windows);
+- JDK 17: `winget install Microsoft.OpenJDK.17`;
+- Android SDK в `%LOCALAPPDATA%\Android\Sdk`: Command-line Tools, затем
+  `sdkmanager --sdk_root=<SDK> platform-tools "build-tools;35.0.0"` (принять лицензию Android SDK);
+- в настройках редактора Godot («Редактор → Настройки редактора → Экспорт → Android»): путь к JDK, путь к SDK,
+  отладочное хранилище ключей (`%APPDATA%\Godot\keystores\debug.keystore`, пользователь `androiddebugkey`, пароль `android`).
+
+Сборка: `powershell -ExecutionPolicy Bypass -File tools\build_android.ps1` → `build\android\NeonBreaker.apk`
+(отладочная подпись — для установки на свой телефон). С ключом `-Install` APK сразу ставится на телефон,
+подключённый по USB с включённой «Отладкой по USB», и запускается.
+
+Без кабеля: скопировать APK на телефон и открыть его (разрешить установку из этого источника).
+Для Google Play понадобится своя подпись (release-хранилище ключей) и формат AAB — это отдельный шаг.
+
 ## Этапы
 
 - [x] 0. Дизайн-документ
@@ -75,4 +92,4 @@
 - [x] 10. Кампания (25 уровней) + бот-автотест проходимости
 - [x] 11. Бесконечный режим
 - [x] 12. Сборка для Windows
-- [ ] 13. Порт на Android
+- [x] 13. Порт на Android
