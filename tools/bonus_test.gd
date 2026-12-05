@@ -92,6 +92,12 @@ func _test_ball_size() -> void:
 			all_big = false
 	_check(all_big, "копии мультишара наследуют размер")
 
+	var sim2 := _playing()
+	var b2 := sim2.balls[0]
+	b2.pos = Vector2(C.PLAY_RECT.end.x - C.BALL_RADIUS_NORMAL, 700)
+	sim2.apply_bonus(K.BIG)
+	_check(b2.pos.x + b2.radius <= C.PLAY_RECT.end.x + 0.001, "выросший у стены шарик не залезает в стену")
+
 
 func _test_multi_and_cut() -> void:
 	var sim := _playing()

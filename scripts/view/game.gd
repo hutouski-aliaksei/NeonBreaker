@@ -13,6 +13,7 @@ const C := preload("res://scripts/core/game_config.gd")
 const Background := preload("res://scripts/view/neon_background.gd")
 const FieldRenderer := preload("res://scripts/view/field_renderer.gd")
 const Scanlines := preload("res://scripts/view/scanlines.gd")
+const HudScript := preload("res://scripts/view/hud.gd")
 
 ## Запасной уровень, если файл уровня не загрузился (чтобы игра не падала).
 const FALLBACK_GRID := ["............", "111111111111", "111111111111"]
@@ -32,11 +33,12 @@ const RAIN_PERIOD := 1.2
 
 var _field: FieldRenderer
 var _field_origin := Vector2.ZERO
-var _score_label: Label
+var _hud: Hud
 var _combo_label: Label
-var _level_label: Label
-var _overlay: Label
 var _notice: Label
+## Счёт на начало уровня (для итогов уровня) и прохождение через варп.
+var _level_start_score := 0
+var _warped := false
 
 var _shake := 0.0
 var _time := 0.0
@@ -51,13 +53,14 @@ func _ready() -> void:
 	_field.name = "Field"
 	add_child(_field)
 
-	_score_label = _make_label(Vector2(C.WALL, 12), 36, C.COLOR_YELLOW, HORIZONTAL_ALIGNMENT_LEFT, Fonts.BOLD)
-	_level_label = _make_label(Vector2(0, 26), 20, C.COLOR_CHROME, HORIZONTAL_ALIGNMENT_CENTER, Fonts.MEDIUM)
-	_combo_label = _make_label(Vector2(0, 640), 32, C.COLOR_YELLOW, HORIZONTAL_ALIGNMENT_CENTER, Fonts.BLACK)
-	_overlay = _make_label(Vector2(0, 760), 32, C.COLOR_CYAN, HORIZONTAL_ALIGNMENT_CENTER, Fonts.SEMIBOLD)
+	_combo_label = _make_label(Vector2(0, 470), 32, C.COLOR_YELLOW, HORIZONTAL_ALIGNMENT_CENTER, Fonts.BLACK)
 	_notice = _make_label(Vector2(C.WALL, 1200), 18, C.COLOR_ORANGE, HORIZONTAL_ALIGNMENT_CENTER, Fonts.MEDIUM)
 	_notice.size = Vector2(C.PLAY_RECT.size.x, 0)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	_hud = HudScript.new()
+	_hud.name = "Hud"
+	add_child(_hud)
 
 	add_child(Scanlines.new())
 
@@ -97,6 +100,7 @@ func _parse_args() -> void:
 func _start_game() -> void:
 	GameState.new_game(GameState.mode, 0)
 	_campaign_done = false
+	_hud.best_score = GameState.best_score(GameState.mode)
 	_start_level(GameState.lives, 0)
 
 
@@ -107,7 +111,14 @@ func _start_level(lives: int, score: int) -> void:
 	_field.sim = _sim
 	_field.row_colors = C.PALETTES.get(level.palette, C.PALETTES["neon"])
 	_field.reset()
-	_level_label.text = "УРОВЕНЬ %d · %s" % [GameState.level_index + 1, level.name]
+	_level_start_score = score
+	_warped = false
+	_hud.sim = _sim
+	_hud.level_number = GameState.level_index + 1
+	_hud.level_count = _level_paths.size()
+	_hud.level_name = level.name
+	_hud.reset_level()
+	_hud.set_card(Hud.Card.INTRO)
 	_sync_state()
 
 
@@ -141,6 +152,9 @@ func _physics_process(delta: float) -> void:
 		_autopilot.observe(events)
 	for e in events:
 		_on_sim_event(e)
+	# Шарик запущен — карточка начала уровня / потери жизни уходит.
+	if _sim.state == Simulation.State.PLAYING and _hud.get_card() in [Hud.Card.INTRO, Hud.Card.RETRY]:
+		_hud.set_card(Hud.Card.NONE)
 	_sync_state()
 
 
@@ -183,19 +197,29 @@ func _on_launch() -> void:
 		Simulation.State.LEVEL_CLEARED:
 			if _campaign_done:
 				_start_game()
+			elif _hud.get_card() == Hud.Card.SUMMARY and _hud.card_time() < 1.2:
+				pass  # итоги ещё «досчитываются» — случайный клик их не пропускает
 			elif GameState.level_index + 1 >= _level_paths.size():
 				_campaign_done = true
+				_hud.set_card(Hud.Card.CAMPAIGN_DONE, _final_data())
 			else:
 				GameState.level_index += 1
 				_start_level(_sim.lives, _sim.score)
 		Simulation.State.GAME_OVER:
-			_start_game()
+			if _hud.card_time() > 1.0:
+				_start_game()
 
 
 func _on_pause() -> void:
 	if _sim.state == Simulation.State.READY or _sim.state == Simulation.State.PLAYING:
 		_paused = not _paused
 		_field.paused = _paused
+		if _paused:
+			_hud.set_card(Hud.Card.PAUSE)
+		elif _sim.state == Simulation.State.READY:
+			_hud.set_card(Hud.Card.INTRO)
+		else:
+			_hud.set_card(Hud.Card.NONE)
 
 
 func _on_notice(text: String, duration := 3.0) -> void:
@@ -212,6 +236,7 @@ func _sync_state() -> void:
 
 func _on_sim_event(e: Dictionary) -> void:
 	_field.handle_event(e)
+	_hud.handle_event(e)
 	match e["type"]:
 		Simulation.Ev.BRICK_DESTROYED:
 			_shake = maxf(_shake, 2.5)
@@ -226,10 +251,38 @@ func _on_sim_event(e: Dictionary) -> void:
 				_shake = maxf(_shake, 10.0)
 		Simulation.Ev.WARP_EXIT:
 			_shake = maxf(_shake, 6.0)
+			_warped = true
 		Simulation.Ev.LIFE_LOST:
 			_shake = 16.0
+			if _sim.state == Simulation.State.READY:
+				_hud.set_card(Hud.Card.RETRY)
+		Simulation.Ev.GAME_OVER:
+			_hud.set_card(Hud.Card.GAME_OVER, _final_data())
 		Simulation.Ev.LEVEL_CLEARED:
 			_shake = 8.0
+			var clear_bonus: int = e["clear_bonus"]
+			var lives_bonus: int = e["lives_bonus"]
+			_hud.set_card(Hud.Card.SUMMARY, {
+				"level_points": _sim.score - _level_start_score - clear_bonus - lives_bonus,
+				"clear_bonus": clear_bonus,
+				"lives_bonus": lives_bonus,
+				"lives": _sim.lives,
+				"best_combo": _sim.best_combo,
+				"time": _sim.time,
+				"warp": _warped,
+			})
+
+
+## Данные для карточки конца игры / прохождения кампании; заодно записывает рекорд.
+func _final_data() -> Dictionary:
+	var before := GameState.best_score(GameState.mode)
+	var new_record := GameState.submit_score(GameState.mode, _sim.score)
+	return {
+		"score": _sim.score,
+		"level": GameState.level_index + 1,
+		"best": maxi(before, _sim.score),
+		"new_record": new_record,
+	}
 
 
 # --- Кадр ----------------------------------------------------------------
@@ -249,29 +302,11 @@ func _process(delta: float) -> void:
 
 
 func _update_labels() -> void:
-	_score_label.text = "%07d" % _sim.score
-	_combo_label.visible = _sim.combo >= 3 and not _paused
+	_combo_label.visible = _sim.combo >= 3 and not _paused and _sim.state == Simulation.State.PLAYING
 	_combo_label.text = "КОМБО ×%.1f" % _sim.combo_multiplier()
 	var pulse := 1.0 + 0.25 * _combo_pulse
 	_combo_label.pivot_offset = _combo_label.size * 0.5
 	_combo_label.scale = Vector2(pulse, pulse)
-
-	var text := ""
-	if _paused:
-		text = "ПАУЗА\n\nEsc / P — продолжить"
-	else:
-		match _sim.state:
-			Simulation.State.READY:
-				text = "Клик / Пробел / тап — запуск"
-			Simulation.State.LEVEL_CLEARED:
-				if _campaign_done:
-					text = "ВСЕ УРОВНИ ПРОЙДЕНЫ!\n\nСчёт: %d\n\nКлик — сыграть заново" % _sim.score
-				else:
-					text = "УРОВЕНЬ ПРОЙДЕН\n\nСчёт: %d\n\nКлик — дальше" % _sim.score
-			Simulation.State.GAME_OVER:
-				text = "ИГРА ОКОНЧЕНА\n\nСчёт: %d\n\nКлик — заново" % _sim.score
-	_overlay.text = text
-	_overlay.modulate.a = 0.6 + 0.4 * sin(_time * 4.0) if _sim.state == Simulation.State.READY else 1.0
 
 
 func _update_mouse_mode() -> void:
@@ -285,6 +320,7 @@ func _layout() -> void:
 	var vp := get_viewport_rect().size
 	_field_origin = ((vp - C.FIELD_SIZE) * 0.5).floor()
 	_field.position = _field_origin
+	_hud.layout(vp, _field_origin)
 
 
 func _make_label(pos: Vector2, font_size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT, font_weight := Fonts.REGULAR) -> Label:

@@ -26,7 +26,6 @@ const TEX_PADDLE := preload("res://assets/sprites/paddle.png")
 const TEX_BALL := preload("res://assets/sprites/ball.png")
 const TEX_BALL_PIERCE := preload("res://assets/sprites/ball_pierce.png")
 const TEX_SPARK := preload("res://assets/sprites/spark.png")
-const TEX_LIFE := preload("res://assets/sprites/life.png")
 const TEX_FRAME_TL := preload("res://assets/sprites/frame_corner_tl.png")
 const TEX_FRAME_TR := preload("res://assets/sprites/frame_corner_tr.png")
 const TEX_FRAME_TOP := preload("res://assets/sprites/frame_top.png")
@@ -54,9 +53,6 @@ const FAST_TRAIL := Color(1.0, 0.3, 0.15)
 ## Туман: сплошной до FOG_SOLID_Y, к FOG_FADE_Y сходит на нет.
 const FOG_SOLID_Y := 560.0
 const FOG_FADE_Y := 780.0
-## Панель активных эффектов под планкой.
-const CHIP_Y := 1257.0
-const CHIP_SIZE := Vector2(46, 26)
 
 const STRONG_COLOR := Color("9b3bff")
 const EXPLOSIVE_COLOR := Color(1.0, 0.48, 0.06)
@@ -198,10 +194,6 @@ func handle_event(e: Dictionary) -> void:
 				Bonus.Kind.MULTI:
 					for ball in sim.balls:
 						_rings.append({"p": ball.pos, "t": 0.0, "life": 0.35, "c": C.COLOR_MAGENTA, "r0": 4.0, "r1": 40.0})
-				Bonus.Kind.LIFE:
-					var lp := Vector2(C.FIELD_SIZE.x - C.WALL - 14 - (mini(sim.lives, C.MAX_LIVES) - 1) * 30, 40)
-					_rings.append({"p": lp, "t": 0.0, "life": 0.6, "c": C.COLOR_LIME, "r0": 6.0, "r1": 60.0})
-					_spawn_sparks(lp, C.COLOR_LIME, 14, 200.0)
 				Bonus.Kind.BIG, Bonus.Kind.SMALL, Bonus.Kind.PIERCE, Bonus.Kind.RESET:
 					for ball in sim.balls:
 						_rings.append({"p": ball.pos, "t": 0.0, "life": 0.35, "c": col, "r0": 4.0, "r1": 36.0})
@@ -473,15 +465,7 @@ func _draw() -> void:
 		var tex := TEX_BALL_PIERCE if ball.pierce else TEX_BALL
 		draw_texture_rect(tex, Rect2(ball.pos - Vector2(size, size) * 0.5, Vector2(size, size)), false)
 
-	_draw_effect_chips()
 
-	# Жизни — справа в полосе HUD.
-	for i in mini(sim.lives, C.MAX_LIVES):
-		var center := Vector2(C.FIELD_SIZE.x - C.WALL - 14 - i * 30, 40)
-		draw_texture_rect(TEX_LIFE, Rect2(center - Vector2(14, 14), Vector2(28, 28)), false)
-
-	if paused:
-		draw_rect(Rect2(Vector2.ZERO, C.FIELD_SIZE), Color(C.COLOR_BG, 0.65))
 
 
 func _paddle_draw_rect() -> Rect2:
@@ -519,31 +503,6 @@ func _draw_fog() -> void:
 		var y := 240.0 + (i * 71) % 420 + 18.0 * sin(_time * 0.6 + i)
 		var sz := 240.0 + (i % 4) * 50.0
 		draw_texture_rect(TEX_SPARK, Rect2(Vector2(x, y) - Vector2(sz, sz * 0.6) * 0.5, Vector2(sz, sz * 0.6)), false, Color(0.16, 0.1, 0.26, 0.55 * _fog))
-
-
-## Активные временные эффекты: значок и полоска оставшегося времени под планкой.
-func _draw_effect_chips() -> void:
-	var kinds: Array = []
-	for k in Bonus.POSITIVE + Bonus.NEGATIVE:
-		if sim.effects.has(k):
-			kinds.append(k)
-	if kinds.is_empty():
-		return
-	var gap := 6.0
-	var total := kinds.size() * CHIP_SIZE.x + (kinds.size() - 1) * gap
-	var x := C.FIELD_SIZE.x * 0.5 - total * 0.5
-	for kind in kinds:
-		var col := BonusIcons.color_of(kind)
-		var left: float = sim.effects[kind]
-		var frac := clampf(left / Bonus.DURATION[kind], 0.0, 1.0)
-		var r := Rect2(Vector2(x, CHIP_Y - CHIP_SIZE.y * 0.5), CHIP_SIZE)
-		# Последние 2 с значок мигает — эффект вот-вот кончится.
-		var alpha := 1.0 if left > 2.0 else 0.45 + 0.55 * absf(sin(_time * 10.0))
-		draw_rect(r, Color(C.COLOR_BG, 0.85 * alpha))
-		draw_rect(r, Color(col, 0.8 * alpha), false, 1.5)
-		BonusIcons.draw(self, kind, r.get_center() - Vector2(0, 2), 7.0, Color(1, 1, 1, alpha), 1.8, _font)
-		draw_rect(Rect2(r.position + Vector2(3, r.size.y - 4), Vector2((r.size.x - 6) * frac, 2)), Color(col, alpha))
-		x += CHIP_SIZE.x + gap
 
 
 func _draw_frame() -> void:

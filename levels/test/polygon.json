@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "Полигон",
+  "author": "Neon Breaker",
+  "speed": 1.0,
+  "bonus_chance": 0.25,
+  "negative_share": 0.35,
+  "palette": "neon",
+  "grid": [
+    "M..444444..M",
+    "M.33333333.M",
+    ".2X222222X2.",
+    "1111IIII1111",
+    "11E111111E11",
+    "111111111111",
+    "..G..XX..G..",
+    "....M..M...."
+  ]
+}

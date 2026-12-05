@@ -24,3 +24,16 @@ static func weight(w: int) -> Font:
 		fv.variation_opentype = {ts.name_to_tag("wght"): w}
 		_cache[w] = fv
 	return _cache[w]
+
+
+## Шрифт с разрядкой букв (для заголовков панелей).
+static func spaced(w: int, spacing: int) -> Font:
+	var key := "%d/%d" % [w, spacing]
+	if not _cache.has(key):
+		var fv := FontVariation.new()
+		fv.base_font = BASE
+		var ts := TextServerManager.get_primary_interface()
+		fv.variation_opentype = {ts.name_to_tag("wght"): w}
+		fv.spacing_glyph = spacing
+		_cache[key] = fv
+	return _cache[key]

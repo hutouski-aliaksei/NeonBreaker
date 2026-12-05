@@ -82,6 +82,10 @@ var lives := C.START_LIVES
 var score := 0
 ## Кирпичей разбито подряд без касания планки.
 var combo := 0
+## Самое длинное комбо уровня (кирпичей подряд без касания планки).
+var best_combo := 0
+## Разрушаемых кирпичей на уровне при загрузке.
+var total_bricks := 0
 var paddle_hits := 0
 var time := 0.0
 var rng := RandomNumberGenerator.new()
@@ -239,6 +243,7 @@ func _load_level(p_level: LevelData) -> void:
 				if brick.is_destructible():
 					_remaining += 1
 		_grid.append(line)
+	total_bricks = _remaining
 
 
 func _reset_attempt() -> void:
@@ -546,6 +551,7 @@ func brick_at(col: int, row: int) -> SimBrick:
 func _destroy_brick(brick: SimBrick, points: int) -> void:
 	brick.alive = false
 	combo += 1
+	best_combo = maxi(best_combo, combo)
 	var gained := _add_score(points)
 	_emit(Ev.BRICK_DESTROYED, brick.rect.get_center(), {"brick": brick, "points": gained})
 	if brick.is_destructible():
@@ -559,7 +565,7 @@ func _destroy_brick(brick: SimBrick, points: int) -> void:
 func _level_cleared() -> void:
 	state = State.LEVEL_CLEARED
 	score += SCORE_LEVEL_CLEAR + SCORE_PER_LIFE * lives
-	_emit(Ev.LEVEL_CLEARED, Vector2.ZERO)
+	_emit(Ev.LEVEL_CLEARED, Vector2.ZERO, {"clear_bonus": SCORE_LEVEL_CLEAR, "lives_bonus": SCORE_PER_LIFE * lives})
 
 
 ## Начисляет очки с учётом комбо (если with_combo) и «Очков ×2», возвращает начисленное.
@@ -696,8 +702,12 @@ func _apply_ball_props(ball: SimBall) -> void:
 
 
 func _apply_ball_props_all() -> void:
+	var pr := C.PLAY_RECT
 	for ball in balls:
 		_apply_ball_props(ball)
+		# Выросший у стены шарик сразу выталкивается из неё.
+		ball.pos.x = clampf(ball.pos.x, pr.position.x + ball.radius, pr.end.x - ball.radius)
+		ball.pos.y = maxf(ball.pos.y, pr.position.y + ball.radius)
 	_update_stuck_balls()
 
 
