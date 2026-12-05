@@ -319,10 +319,10 @@ func _draw_right_panel() -> void:
 		_text(Vector2(x, y + 22.0), "нет", 18, Color(1, 1, 1, 0.3), Fonts.MEDIUM)
 
 	# Подсказка управления — внизу панели.
-	var hy := r.end.y - 4 * 26.0 - 30.0
+	var hints := ["Мышь, ← →  — планка", "ЛКМ, Пробел  — запуск", "Esc, P  — пауза", "M  — музыка", "F11  — полный экран"]
+	var hy := r.end.y - hints.size() * 26.0 - 30.0
 	_divider(x, hy - 34.0, w)
 	_header(Vector2(x, hy), "УПРАВЛЕНИЕ", 0.8)
-	var hints := ["Мышь, ← →  — планка", "ЛКМ, Пробел  — запуск", "Esc, P  — пауза", "F11  — полный экран"]
 	for i in hints.size():
 		_text(Vector2(x, hy + 28.0 + i * 26.0), hints[i], 16, Color(C.COLOR_CHROME, 0.65), Fonts.REGULAR)
 

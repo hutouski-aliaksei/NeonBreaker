@@ -8,6 +8,8 @@ const PATH := "user://settings.cfg"
 
 var music_volume: float = 0.8
 var sfx_volume: float = 0.8
+## Музыка включена (клавиша M).
+var music_enabled: bool = true
 var fullscreen: bool = false
 ## Множитель относительного перемещения планки при управлении пальцем.
 var touch_sensitivity: float = 1.2
@@ -24,6 +26,7 @@ func load_settings() -> void:
 		return
 	music_volume = cfg.get_value("audio", "music", music_volume)
 	sfx_volume = cfg.get_value("audio", "sfx", sfx_volume)
+	music_enabled = cfg.get_value("audio", "music_enabled", music_enabled)
 	fullscreen = cfg.get_value("display", "fullscreen", fullscreen)
 	touch_sensitivity = cfg.get_value("input", "touch_sensitivity", touch_sensitivity)
 
@@ -32,6 +35,7 @@ func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio", "music", music_volume)
 	cfg.set_value("audio", "sfx", sfx_volume)
+	cfg.set_value("audio", "music_enabled", music_enabled)
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("input", "touch_sensitivity", touch_sensitivity)
 	cfg.save(PATH)
@@ -57,6 +61,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	# F11 или Alt+Enter.
 	if event.keycode == KEY_F11 or (event.keycode == KEY_ENTER and event.alt_pressed):
 		toggle_fullscreen()
+		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_M and not event.alt_pressed and not event.ctrl_pressed:
+		music_enabled = not music_enabled
+		Audio.apply_volumes()
+		save_settings()
+		notice_requested.emit("Музыка: %s" % ("вкл" if music_enabled else "выкл"))
 		get_viewport().set_input_as_handled()
 
 

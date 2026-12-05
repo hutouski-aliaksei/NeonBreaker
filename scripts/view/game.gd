@@ -119,6 +119,8 @@ func _start_level(lives: int, score: int) -> void:
 	_hud.level_name = level.name
 	_hud.reset_level()
 	_hud.set_card(Hud.Card.INTRO)
+	Audio.set_music_pitch(1.0)
+	Audio.play_level_music(GameState.level_index + 1)
 	_sync_state()
 
 
@@ -214,6 +216,7 @@ func _on_pause() -> void:
 	if _sim.state == Simulation.State.READY or _sim.state == Simulation.State.PLAYING:
 		_paused = not _paused
 		_field.paused = _paused
+		Audio.set_paused(_paused)
 		if _paused:
 			_hud.set_card(Hud.Card.PAUSE)
 		elif _sim.state == Simulation.State.READY:
@@ -237,6 +240,7 @@ func _sync_state() -> void:
 func _on_sim_event(e: Dictionary) -> void:
 	_field.handle_event(e)
 	_hud.handle_event(e)
+	_play_sound(e)
 	match e["type"]:
 		Simulation.Ev.BRICK_DESTROYED:
 			_shake = maxf(_shake, 2.5)
@@ -273,6 +277,72 @@ func _on_sim_event(e: Dictionary) -> void:
 			})
 
 
+## Звук события симуляции (docs/GDD.md, раздел 11).
+func _play_sound(e: Dictionary) -> void:
+	match e["type"]:
+		Simulation.Ev.LAUNCH:
+			Audio.play("launch", 1.0, -3.0)
+		Simulation.Ev.WALL:
+			Audio.play("wall", 1.0, -8.0, 0.05)
+		Simulation.Ev.PADDLE:
+			Audio.play("paddle", 1.0, -9.0, 0.04)
+		Simulation.Ev.BRICK_HIT:
+			Audio.play("brick_hit", 1.0, -3.0)
+		Simulation.Ev.BRICK_DESTROYED:
+			var brick: SimBrick = e["brick"]
+			if brick.type == SimBrick.Type.GOLD:
+				Audio.play("gold", 1.0, -2.0)
+			elif brick.type == SimBrick.Type.METAL:
+				Audio.play("metal", 0.8, 0.0)
+			else:
+				# Комбо поднимает высоту «чпока» — серия разбитых подряд кирпичей звучит как гамма.
+				Audio.play("brick_break", 1.0 + minf(_sim.combo, 14) * 0.045, -2.0, 0.025)
+		Simulation.Ev.BRICK_REVEALED:
+			Audio.play("reveal", 1.0, -4.0)
+		Simulation.Ev.METAL_HIT:
+			Audio.play("metal", 1.0, -4.0, 0.05)
+		Simulation.Ev.EXPLOSION:
+			Audio.play("explosion", randf_range(0.9, 1.05), 0.0, 0.09)
+		Simulation.Ev.DISCHARGE:
+			Audio.play("discharge", 1.0, -1.0, 0.08)
+		Simulation.Ev.BALL_LOST:
+			if not _sim.balls.is_empty():
+				Audio.play("ball_lost", 1.0, -6.0)
+		Simulation.Ev.LIFE_LOST:
+			Audio.play("life_lost", 1.0, 0.0)
+		Simulation.Ev.GAME_OVER:
+			Audio.play_jingle("game_over", true)
+		Simulation.Ev.LEVEL_CLEARED:
+			Audio.play_jingle("level_clear", true)
+		Simulation.Ev.CAPSULE_SPAWN:
+			Audio.play("capsule", 1.0, -8.0, 0.08)
+		Simulation.Ev.BONUS:
+			var kind: Bonus.Kind = e["kind"]
+			if kind == Bonus.Kind.LIFE:
+				Audio.play("extra_life", 1.0, 0.0)
+			elif e["positive"]:
+				Audio.play("bonus_good", 1.0, -2.0)
+			else:
+				Audio.play("bonus_bad", 1.0, -2.0)
+			if kind == Bonus.Kind.MULTI:
+				Audio.play("multi", 1.0, -4.0)
+		Simulation.Ev.BONUS_END:
+			Audio.play("bonus_end", 1.0, -6.0, 0.1)
+		Simulation.Ev.BALL_REMOVED:
+			Audio.play("ball_lost", 1.3, -8.0, 0.05)
+		Simulation.Ev.LASER_FIRE:
+			Audio.play("laser", 1.0, -7.0)
+		Simulation.Ev.LASER_HIT:
+			Audio.play("laser_hit", 1.0, -8.0, 0.04)
+		Simulation.Ev.NET_SAVE:
+			Audio.play("net", 1.0, 0.0)
+		Simulation.Ev.BRICKS_DROPPED:
+			if not e["blocked"]:
+				Audio.play("drop", 1.0, 0.0)
+		Simulation.Ev.WARP_EXIT:
+			Audio.play("warp", 1.0, 0.0)
+
+
 ## Данные для карточки конца игры / прохождения кампании; заодно записывает рекорд.
 func _final_data() -> Dictionary:
 	var before := GameState.best_score(GameState.mode)
@@ -299,6 +369,13 @@ func _process(delta: float) -> void:
 
 	_update_labels()
 	_update_mouse_mode()
+	# Замедление шарика — музыка ниже и медленнее, ускорение — выше и быстрее.
+	var pitch := 1.0
+	if _sim.is_active(Bonus.Kind.SLOW):
+		pitch = 0.92
+	elif _sim.is_active(Bonus.Kind.FAST):
+		pitch = 1.07
+	Audio.set_music_pitch(pitch)
 
 
 func _update_labels() -> void:
