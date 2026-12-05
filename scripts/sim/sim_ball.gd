@@ -14,4 +14,6 @@ var pierce := false
 var stuck := true
 ## Смещение по X относительно центра планки, пока шарик лежит на ней.
 var stuck_offset := 0.0
+## Сколько секунд шарик держится на липкой планке (во время игры).
+var stuck_time := 0.0
 var lost := false

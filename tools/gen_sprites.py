@@ -372,6 +372,54 @@ def gen_brick_holo():
     c.save("brick_holo.png")
 
 
+# --- Капсулы бонусов -------------------------------------------------------
+
+CAP_PAD = 10
+CAP_W, CAP_H = 52 + 2 * CAP_PAD, 24 + 2 * CAP_PAD
+CAP_HW, CAP_HH = 26.0, 12.0
+
+
+def capsule_canvas():
+    c = Canvas(CAP_W, CAP_H)
+    d = sd_round_box(c.x, c.y, CAP_W / 2, CAP_H / 2, CAP_HW, CAP_HH, CAP_HH)
+    return c, d
+
+
+def gen_capsule():
+    """Тонируемая стеклянная капсула: свечение, тело плотнее к краям (френель) и темнее книзу,
+    тёмный внутренний ободок (толщина стекла), яркий кант. Серые тона при тонировке дают
+    более тёмные оттенки цвета капсулы."""
+    c, d = capsule_canvas()
+    cy = CAP_H / 2
+    c.over(WHITE, glow(d, 4.0, 0.75, CAP_PAD) * (d > 0))
+    v = np.clip((c.y - (cy - CAP_HH)) / (2 * CAP_HH), 0.0, 1.0)
+    depth = np.clip(-d / CAP_HH, 0.0, 1.0)
+    body = lerp_colors([(0.0, (1.0, 1.0, 1.0)), (0.55, (0.62, 0.62, 0.62)), (1.0, (0.45, 0.45, 0.45))], v)
+    c.over(body, c.aa(d) * (0.82 - 0.56 * depth ** 0.7))
+    c.over((0.3, 0.3, 0.3), c.aa(np.abs(d + 3.4) - 1.0) * 0.45)
+    c.over(WHITE, c.aa(np.abs(d) - 1.5))
+    c.save("capsule.png")
+
+
+def gen_capsule_core():
+    """Белые блики стекла поверх тонированной капсулы: сердцевина канта, глянцевая «линза» сверху,
+    косые отражения, отсвет у нижней кромки и искорка-блик."""
+    c, d = capsule_canvas()
+    cx, cy = CAP_W / 2, CAP_H / 2
+    inner = c.aa(d + 2.0)
+    c.over(WHITE, c.aa(np.abs(d) - 0.5) * 0.9)
+    gloss = sd_round_box(c.x, c.y, cx, cy - CAP_HH * 0.48, CAP_HW - 7, CAP_HH * 0.32, CAP_HH * 0.32)
+    gk = np.clip((cy - c.y) / CAP_HH, 0.0, 1.0)
+    c.over(WHITE, c.aa(gloss) * (0.18 + 0.42 * gk))
+    band = (c.x - cx) - (c.y - cy) * 1.3
+    c.over(WHITE, c.aa(np.abs(band + 15) - 2.4) * inner * 0.3)
+    c.over(WHITE, c.aa(np.abs(band + 8) - 0.7) * inner * 0.22)
+    c.over(WHITE, c.aa(np.abs(band - 17) - 1.0) * inner * 0.14)
+    c.over(WHITE, c.aa(np.abs(d + 2.1) - 0.5) * (c.y > cy + 4) * 0.55)
+    c.over(WHITE, c.aa(sd_circle(c.x, c.y, cx - CAP_HW + 9, cy - CAP_HH + 5, 1.4)) * 0.95)
+    c.save("capsule_core.png")
+
+
 def gen_ring():
     """Белое кольцо со свечением для ударных волн (тонируется, масштабируется)."""
     size = 64
@@ -589,6 +637,8 @@ def main():
     gen_brick_electric()
     gen_brick_holo()
     gen_ring()
+    gen_capsule()
+    gen_capsule_core()
     gen_paddle()
     gen_ball("ball.png", (1.0, 1.0, 1.0), (0.7, 0.93, 1.0), (0.35, 0.9, 1.0))
     gen_ball("ball_pierce.png", (1.0, 0.97, 0.75), (1.0, 0.45, 0.08), (1.0, 0.35, 0.05), ring=True)

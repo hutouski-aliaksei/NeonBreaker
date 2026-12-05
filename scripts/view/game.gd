@@ -5,7 +5,9 @@ extends Node2D
 ##
 ## Флаги запуска (после «--»):
 ##   --autoplay          планкой управляет бот (демо);
-##   --level=<путь>      играть один уровень из файла (res://, user:// или путь на диске).
+##   --level=<путь>      играть один уровень из файла (res://, user:// или путь на диске);
+##   --bonus-rain        режим разработчика: капсулы всех бонусов и штрафов падают по очереди
+##                       (варп — последним); с --autoplay падают прямо на планку.
 
 const C := preload("res://scripts/core/game_config.gd")
 const Background := preload("res://scripts/view/neon_background.gd")
@@ -22,6 +24,11 @@ var _autopilot: Autopilot = null
 ## Пути уровней текущего прохождения (кампания или один файл из --level).
 var _level_paths := PackedStringArray()
 var _campaign_done := false
+## Режим разработчика --bonus-rain: номер следующей капсулы и таймер.
+var _bonus_rain := false
+var _rain_index := 0
+var _rain_timer := 0.0
+const RAIN_PERIOD := 1.2
 
 var _field: FieldRenderer
 var _field_origin := Vector2.ZERO
@@ -72,6 +79,8 @@ func _parse_args() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--autoplay":
 			_autopilot = Autopilot.new(randi())
+		elif arg == "--bonus-rain":
+			_bonus_rain = true
 		elif arg.begins_with("--level="):
 			custom_level = arg.trim_prefix("--level=")
 	if custom_level != "":
@@ -94,6 +103,7 @@ func _start_game() -> void:
 func _start_level(lives: int, score: int) -> void:
 	var level := _load_level(GameState.level_index)
 	_sim = Simulation.new(level, randi(), lives, score)
+	_sim.level_number = GameState.level_index + 1
 	_field.sim = _sim
 	_field.row_colors = C.PALETTES.get(level.palette, C.PALETTES["neon"])
 	_field.reset()
@@ -120,8 +130,11 @@ func _load_level(index: int) -> LevelData:
 func _physics_process(delta: float) -> void:
 	if _paused:
 		return
-	if _autopilot and _sim.state == Simulation.State.READY:
+	# Бот жмёт «запуск» каждый кадр: запуск шарика и отпускание с липкой планки.
+	if _autopilot:
 		_sim.launch()
+	if _bonus_rain:
+		_update_bonus_rain(delta)
 	_sim.step(delta, _autopilot.target_x(_sim) if _autopilot else _paddle_target(delta))
 	var events := _sim.pop_events()
 	if _autopilot:
@@ -131,12 +144,33 @@ func _physics_process(delta: float) -> void:
 	_sync_state()
 
 
+func _update_bonus_rain(delta: float) -> void:
+	if _sim.state != Simulation.State.PLAYING:
+		return
+	_rain_timer += delta
+	if _rain_timer < RAIN_PERIOD:
+		return
+	_rain_timer = 0.0
+	var kinds: Array = Bonus.POSITIVE + Bonus.NEGATIVE
+	kinds.erase(Bonus.Kind.WARP)
+	kinds.append(Bonus.Kind.WARP)
+	var kind: Bonus.Kind = kinds[_rain_index % kinds.size()]
+	_rain_index += 1
+	var x := _sim.paddle_x if _autopilot else randf_range(C.PLAY_RECT.position.x + 40, C.PLAY_RECT.end.x - 40)
+	var y := C.PADDLE_Y - 60.0 if _autopilot else 520.0
+	_sim.spawn_capsule(kind, Vector2(x, y))
+
+
 func _paddle_target(delta: float) -> float:
+	# Штраф «Инверсия»: курсор отражается относительно центра поля, сдвиги — меняют знак.
+	var dir_sign := -1.0 if _sim.is_active(Bonus.Kind.INVERT) else 1.0
 	var x := _sim.paddle_x
 	if InputRouter.source == InputRouter.Source.MOUSE:
 		x = InputRouter.pointer_position.x - _field_origin.x
-	x += InputRouter.get_axis() * C.PADDLE_KEY_SPEED * delta
-	x += InputRouter.consume_drag() * Settings.touch_sensitivity
+		if dir_sign < 0.0:
+			x = C.FIELD_SIZE.x - x
+	x += dir_sign * InputRouter.get_axis() * C.PADDLE_KEY_SPEED * delta
+	x += dir_sign * InputRouter.consume_drag() * Settings.touch_sensitivity
 	return x
 
 
@@ -186,6 +220,11 @@ func _on_sim_event(e: Dictionary) -> void:
 		Simulation.Ev.EXPLOSION:
 			_shake = maxf(_shake, 9.0)
 		Simulation.Ev.DISCHARGE:
+			_shake = maxf(_shake, 6.0)
+		Simulation.Ev.BRICKS_DROPPED:
+			if not e["blocked"]:
+				_shake = maxf(_shake, 10.0)
+		Simulation.Ev.WARP_EXIT:
 			_shake = maxf(_shake, 6.0)
 		Simulation.Ev.LIFE_LOST:
 			_shake = 16.0

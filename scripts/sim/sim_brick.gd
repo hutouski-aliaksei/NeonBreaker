@@ -7,6 +7,8 @@ enum Type { NORMAL, STRONG, GOLD, METAL, EXPLOSIVE, INVISIBLE, ELECTRIC }
 var type: Type = Type.NORMAL
 var col := 0
 var row := 0
+## Ряд, в котором кирпич стоял при загрузке уровня (цвет палитры не меняется при «Обвале»).
+var base_row := 0
 var rect := Rect2()
 var hp := 1
 var max_hp := 1
@@ -19,6 +21,7 @@ static func from_char(ch: String, p_col: int, p_row: int, p_rect: Rect2) -> SimB
 	var b := SimBrick.new()
 	b.col = p_col
 	b.row = p_row
+	b.base_row = p_row
 	b.rect = p_rect
 	match ch:
 		"1":

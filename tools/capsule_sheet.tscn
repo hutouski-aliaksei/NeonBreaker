@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/capsule_sheet.gd" id="1"]
+
+[node name="CapsuleSheet" type="Node2D"]
+script = ExtResource("1")

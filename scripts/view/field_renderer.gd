@@ -19,6 +19,8 @@ const TEX_METAL := preload("res://assets/sprites/brick_metal.png")
 const TEX_EXPLOSIVE := preload("res://assets/sprites/brick_explosive.png")
 const TEX_ELECTRIC := preload("res://assets/sprites/brick_electric.png")
 const TEX_HOLO := preload("res://assets/sprites/brick_holo.png")
+const TEX_CAPSULE := preload("res://assets/sprites/capsule.png")
+const TEX_CAPSULE_CORE := preload("res://assets/sprites/capsule_core.png")
 const TEX_RING := preload("res://assets/sprites/ring.png")
 const TEX_PADDLE := preload("res://assets/sprites/paddle.png")
 const TEX_BALL := preload("res://assets/sprites/ball.png")
@@ -40,6 +42,21 @@ const PADDLE_CAP := 34.0   # поле + торец
 const PADDLE_MID := 20.0   # растягиваемая середина
 const BALL_TEX_SIZE := 58.0
 const BALL_TEX_RADIUS := 15.0
+const CAPSULE_PAD := 10.0
+## Половина размера иконки на капсуле.
+const CAPSULE_ICON := 9.0
+
+const LASER_COLOR := Color(1.0, 0.25, 0.45)
+const STICKY_COLOR := Color("7dff3a")
+const MAGNET_COLOR := Color(0.45, 0.8, 1.0)
+const SLOW_TRAIL := Color(0.35, 0.65, 1.0)
+const FAST_TRAIL := Color(1.0, 0.3, 0.15)
+## Туман: сплошной до FOG_SOLID_Y, к FOG_FADE_Y сходит на нет.
+const FOG_SOLID_Y := 560.0
+const FOG_FADE_Y := 780.0
+## Панель активных эффектов под планкой.
+const CHIP_Y := 1257.0
+const CHIP_SIZE := Vector2(46, 26)
 
 const STRONG_COLOR := Color("9b3bff")
 const EXPLOSIVE_COLOR := Color(1.0, 0.48, 0.06)
@@ -81,6 +98,15 @@ var _chain_popup = null
 var _trails := {}   # SimBall -> Array[Vector2]
 var _paddle_flash := 0.0
 var _damage_flash := 0.0
+## Отображаемая ширина планки (плавно догоняет настоящую при удлинении/укорочении).
+var _paddle_w := C.PADDLE_BASE_WIDTH
+var _paddle_flash_color := Color.WHITE
+## «Обвал»: кирпичи рисуются выше на это смещение и плавно съезжают на место.
+var _drop_offset := 0.0
+## Плотность тумана 0…1 (плавно появляется и рассеивается).
+var _fog := 0.0
+var _net_flash := 0.0
+var _warp_flash := 0.0
 var _font: Font
 
 
@@ -112,6 +138,11 @@ func reset() -> void:
 	_trails.clear()
 	_paddle_flash = 0.0
 	_damage_flash = 0.0
+	_paddle_w = C.PADDLE_BASE_WIDTH
+	_drop_offset = 0.0
+	_fog = 0.0
+	_net_flash = 0.0
+	_warp_flash = 0.0
 
 
 func handle_event(e: Dictionary) -> void:
@@ -144,6 +175,58 @@ func handle_event(e: Dictionary) -> void:
 			var targets: Array = e["targets"]
 			for i in targets.size():
 				_bolts.append({"a": pos, "b": targets[i], "t": -i * BOLT_STAGGER, "life": BOLT_LIFE, "re": 0.0, "pts": PackedVector2Array()})
+		Simulation.Ev.CAPSULE_SPAWN:
+			var cap: SimCapsule = e["capsule"]
+			var ring_col := BonusIcons.capsule_color(cap.kind, sim.is_active(Bonus.Kind.DISGUISE))
+			_rings.append({"p": pos, "t": 0.0, "life": 0.3, "c": ring_col, "r0": 4.0, "r1": 30.0})
+		Simulation.Ev.BONUS:
+			var kind: Bonus.Kind = e["kind"]
+			var col := BonusIcons.color_of(kind)
+			var at := Vector2(sim.paddle_x, C.PADDLE_Y - 12)
+			# Названия пойманных подряд бонусов складываются стопкой, а не друг на друга.
+			var stacked := 0
+			for p in _popups:
+				if p.get("name", false) and p["t"] < 0.7:
+					stacked += 1
+			_popups.append({"p": Vector2(sim.paddle_x, C.PADDLE_Y - 58 - stacked * 30), "text": Bonus.NAMES[kind].to_upper(),
+				"t": 0.0, "life": 1.5, "c": col.lerp(Color.WHITE, 0.25), "size": 24, "w": 420.0, "name": true})
+			_rings.append({"p": at, "t": 0.0, "life": 0.45, "c": col, "r0": 10.0, "r1": 110.0})
+			_spawn_sparks(at, col, 20, 300.0)
+			_paddle_flash = 0.3
+			_paddle_flash_color = col
+			match kind:
+				Bonus.Kind.MULTI:
+					for ball in sim.balls:
+						_rings.append({"p": ball.pos, "t": 0.0, "life": 0.35, "c": C.COLOR_MAGENTA, "r0": 4.0, "r1": 40.0})
+				Bonus.Kind.LIFE:
+					var lp := Vector2(C.FIELD_SIZE.x - C.WALL - 14 - (mini(sim.lives, C.MAX_LIVES) - 1) * 30, 40)
+					_rings.append({"p": lp, "t": 0.0, "life": 0.6, "c": C.COLOR_LIME, "r0": 6.0, "r1": 60.0})
+					_spawn_sparks(lp, C.COLOR_LIME, 14, 200.0)
+				Bonus.Kind.BIG, Bonus.Kind.SMALL, Bonus.Kind.PIERCE, Bonus.Kind.RESET:
+					for ball in sim.balls:
+						_rings.append({"p": ball.pos, "t": 0.0, "life": 0.35, "c": col, "r0": 4.0, "r1": 36.0})
+				Bonus.Kind.WARP:
+					_warp_flash = 1.0
+		Simulation.Ev.BALL_REMOVED:
+			_rings.append({"p": pos, "t": 0.0, "life": 0.4, "c": BonusIcons.NEGATIVE_COLOR, "r0": 4.0, "r1": 46.0})
+			_spawn_sparks(pos, BonusIcons.NEGATIVE_COLOR, 16, 260.0)
+		Simulation.Ev.LASER_FIRE:
+			for x in [e["left"], e["right"]]:
+				_spawn_sparks(Vector2(x, pos.y - 6), LASER_COLOR, 4, 120.0)
+		Simulation.Ev.LASER_HIT:
+			_spawn_sparks(pos, LASER_COLOR, 6, 180.0)
+		Simulation.Ev.NET_SAVE:
+			_net_flash = 1.0
+			_rings.append({"p": pos, "t": 0.0, "life": 0.4, "c": C.COLOR_CYAN, "r0": 6.0, "r1": 70.0})
+			_spawn_sparks(pos, C.COLOR_CYAN, 24, 320.0)
+		Simulation.Ev.BRICKS_DROPPED:
+			if not e["blocked"]:
+				_drop_offset = C.BRICK_SIZE.y
+		Simulation.Ev.WARP_EXIT:
+			_warp_flash = 1.5
+			for i in 4:
+				_rings.append({"p": pos, "t": -i * 0.08, "life": 0.6, "c": Color.WHITE if i % 2 == 0 else BonusIcons.POSITIVE_COLOR, "r0": 10.0, "r1": 160.0})
+			_spawn_sparks(pos, Color.WHITE, 30, 380.0)
 		Simulation.Ev.METAL_HIT:
 			_flashes[e["brick"]] = 0.12
 			_spawn_sparks(pos, Color.WHITE, 5, 200.0)
@@ -157,6 +240,7 @@ func handle_event(e: Dictionary) -> void:
 			_popup(pos, e.get("points", 0), color)
 		Simulation.Ev.PADDLE:
 			_paddle_flash = 0.25
+			_paddle_flash_color = Color.WHITE
 			_rings.append({"p": pos + Vector2(0, 6), "t": 0.0, "life": 0.3, "c": C.COLOR_CYAN, "r0": 4.0, "r1": 30.0})
 		Simulation.Ev.WALL:
 			_spawn_sparks(pos, C.COLOR_CYAN, 3, 120.0)
@@ -188,7 +272,7 @@ func brick_color(brick: SimBrick) -> Color:
 			return HOLO_COLOR
 		SimBrick.Type.ELECTRIC:
 			return ELECTRIC_COLOR
-	return row_colors[brick.row % row_colors.size()]
+	return row_colors[brick.base_row % row_colors.size()]
 
 
 func _process(delta: float) -> void:
@@ -196,6 +280,12 @@ func _process(delta: float) -> void:
 	_chain_popup = null
 	_paddle_flash = maxf(0.0, _paddle_flash - delta)
 	_damage_flash = maxf(0.0, _damage_flash - delta * 2.5)
+	_net_flash = maxf(0.0, _net_flash - delta * 2.0)
+	_warp_flash = maxf(0.0, _warp_flash - delta * 2.0)
+	if sim:
+		_paddle_w = move_toward(_paddle_w, sim.paddle_width, delta * 500.0)
+		_fog = move_toward(_fog, 1.0 if sim.is_active(Bonus.Kind.FOG) else 0.0, delta * 2.0)
+	_drop_offset = move_toward(_drop_offset, 0.0, delta * C.BRICK_SIZE.y * 4.0)
 	for timers in [_flashes, _glitches]:
 		for brick in timers.keys():
 			timers[brick] -= delta
@@ -326,10 +416,15 @@ func _draw_popups() -> void:
 			continue
 		var k: float = p["t"] / p["life"]
 		var size: int = p["size"]
-		var pos: Vector2 = p["p"] + Vector2(-60, size * 0.35 - 36.0 * k)
+		var w: float = p.get("w", 120.0)
+		var center_x: float = p["p"].x
+		if w > 200.0:
+			# Длинные надписи (названия бонусов) не вылезают за стены.
+			center_x = clampf(center_x, C.WALL + 150.0, C.FIELD_SIZE.x - C.WALL - 150.0)
+		var pos := Vector2(center_x - w * 0.5, p["p"].y + size * 0.35 - 36.0 * k)
 		var col := Color(p["c"], (1.0 - k * k) * (0.35 if paused else 1.0))
-		o.draw_string_outline(_font, pos, p["text"], HORIZONTAL_ALIGNMENT_CENTER, 120, size, 6, Color(C.COLOR_BG, col.a))
-		o.draw_string(_font, pos, p["text"], HORIZONTAL_ALIGNMENT_CENTER, 120, size, col)
+		o.draw_string_outline(_font, pos, p["text"], HORIZONTAL_ALIGNMENT_CENTER, w, size, 6, Color(C.COLOR_BG, col.a))
+		o.draw_string(_font, pos, p["text"], HORIZONTAL_ALIGNMENT_CENTER, w, size, col)
 
 
 # --- Обычный слой --------------------------------------------------------
@@ -341,9 +436,11 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2(C.WALL, 0), Vector2(C.FIELD_SIZE.x - C.WALL * 2, C.FIELD_SIZE.y)), Color(C.COLOR_BG, 0.86))
 	_draw_frame()
 
+	draw_set_transform(Vector2(0, -_drop_offset))
 	for brick in sim.bricks:
 		if brick.alive:
 			_draw_brick(brick)
+	draw_set_transform(Vector2.ZERO)
 
 	for s in _shards:
 		var k: float = 1.0 - s["t"] / s["life"]
@@ -354,12 +451,29 @@ func _draw() -> void:
 			xf * Vector2(size * 0.3, size * 0.5), xf * Vector2(-size * 0.7, size * 0.3)])
 		draw_colored_polygon(pts, Color(s["c"], 0.85 * k))
 
-	_draw_paddle(sim.paddle_rect(), Color.WHITE)
+	_draw_fog()
+
+	for cap in sim.capsules:
+		_draw_capsule(cap)
+
+	var pr := _paddle_draw_rect()
+	if sim.is_active(Bonus.Kind.INVERT):
+		# Инверсия: планка «сбоит» — пурпурный тон и дрожание.
+		var jitter := Vector2(randf_range(-2.0, 2.0), 0)
+		_draw_paddle(Rect2(pr.position + jitter, pr.size), Color(1.0, 0.55, 0.85))
+	else:
+		_draw_paddle(pr, Color.WHITE)
+	if sim.is_active(Bonus.Kind.LASER):
+		for x in [pr.position.x + Simulation.LASER_INSET, pr.end.x - Simulation.LASER_INSET]:
+			draw_rect(Rect2(x - 3.0, pr.position.y - 9.0, 6.0, 11.0), Color(0.25, 0.05, 0.12))
+			draw_rect(Rect2(x - 2.0, pr.position.y - 9.0, 4.0, 4.0), LASER_COLOR)
 
 	for ball in sim.balls:
 		var size := BALL_TEX_SIZE * ball.radius / BALL_TEX_RADIUS
 		var tex := TEX_BALL_PIERCE if ball.pierce else TEX_BALL
 		draw_texture_rect(tex, Rect2(ball.pos - Vector2(size, size) * 0.5, Vector2(size, size)), false)
+
+	_draw_effect_chips()
 
 	# Жизни — справа в полосе HUD.
 	for i in mini(sim.lives, C.MAX_LIVES):
@@ -368,6 +482,68 @@ func _draw() -> void:
 
 	if paused:
 		draw_rect(Rect2(Vector2.ZERO, C.FIELD_SIZE), Color(C.COLOR_BG, 0.65))
+
+
+func _paddle_draw_rect() -> Rect2:
+	return Rect2(sim.paddle_x - _paddle_w * 0.5, C.PADDLE_Y - C.PADDLE_HEIGHT * 0.5, _paddle_w, C.PADDLE_HEIGHT)
+
+
+func _draw_capsule(cap: SimCapsule) -> void:
+	var disguised := sim.is_active(Bonus.Kind.DISGUISE)
+	var col := BonusIcons.capsule_color(cap.kind, disguised)
+	var size := Simulation.CAPSULE_SIZE + Vector2(CAPSULE_PAD, CAPSULE_PAD) * 2.0
+	var tilt := 0.1 * sin(_time * 5.0 + cap.pos.x * 0.05)
+	draw_set_transform(cap.pos, tilt)
+	draw_texture_rect(TEX_CAPSULE, Rect2(-size * 0.5, size), false, col)
+	draw_texture_rect(TEX_CAPSULE_CORE, Rect2(-size * 0.5, size), false, Color(1, 1, 1, 0.8))
+	BonusIcons.draw(self, BonusIcons.capsule_icon(cap.kind, disguised), Vector2.ZERO, CAPSULE_ICON, Color.WHITE, 2.2, _font)
+	draw_set_transform(Vector2.ZERO)
+
+
+## Туман: верхняя часть поля затянута, кирпичи едва видны; по нему плывут тёмные клубы.
+func _draw_fog() -> void:
+	if _fog <= 0.0:
+		return
+	var pr := C.PLAY_RECT
+	var a := 0.9 * _fog
+	var bg := C.COLOR_BG
+	draw_rect(Rect2(pr.position, Vector2(pr.size.x, FOG_SOLID_Y - pr.position.y)), Color(bg, a))
+	var pts := PackedVector2Array([
+		Vector2(pr.position.x, FOG_SOLID_Y), Vector2(pr.end.x, FOG_SOLID_Y),
+		Vector2(pr.end.x, FOG_FADE_Y), Vector2(pr.position.x, FOG_FADE_Y)])
+	var cols := PackedColorArray([Color(bg, a), Color(bg, a), Color(bg, 0.0), Color(bg, 0.0)])
+	draw_polygon(pts, cols)
+	for i in 8:
+		var speed := 14.0 + (i % 3) * 9.0
+		var x := pr.position.x + fmod(i * 157.0 + _time * speed, pr.size.x + 240.0) - 120.0
+		var y := 240.0 + (i * 71) % 420 + 18.0 * sin(_time * 0.6 + i)
+		var sz := 240.0 + (i % 4) * 50.0
+		draw_texture_rect(TEX_SPARK, Rect2(Vector2(x, y) - Vector2(sz, sz * 0.6) * 0.5, Vector2(sz, sz * 0.6)), false, Color(0.16, 0.1, 0.26, 0.55 * _fog))
+
+
+## Активные временные эффекты: значок и полоска оставшегося времени под планкой.
+func _draw_effect_chips() -> void:
+	var kinds: Array = []
+	for k in Bonus.POSITIVE + Bonus.NEGATIVE:
+		if sim.effects.has(k):
+			kinds.append(k)
+	if kinds.is_empty():
+		return
+	var gap := 6.0
+	var total := kinds.size() * CHIP_SIZE.x + (kinds.size() - 1) * gap
+	var x := C.FIELD_SIZE.x * 0.5 - total * 0.5
+	for kind in kinds:
+		var col := BonusIcons.color_of(kind)
+		var left: float = sim.effects[kind]
+		var frac := clampf(left / Bonus.DURATION[kind], 0.0, 1.0)
+		var r := Rect2(Vector2(x, CHIP_Y - CHIP_SIZE.y * 0.5), CHIP_SIZE)
+		# Последние 2 с значок мигает — эффект вот-вот кончится.
+		var alpha := 1.0 if left > 2.0 else 0.45 + 0.55 * absf(sin(_time * 10.0))
+		draw_rect(r, Color(C.COLOR_BG, 0.85 * alpha))
+		draw_rect(r, Color(col, 0.8 * alpha), false, 1.5)
+		BonusIcons.draw(self, kind, r.get_center() - Vector2(0, 2), 7.0, Color(1, 1, 1, alpha), 1.8, _font)
+		draw_rect(Rect2(r.position + Vector2(3, r.size.y - 4), Vector2((r.size.x - 6) * frac, 2)), Color(col, alpha))
+		x += CHIP_SIZE.x + gap
 
 
 func _draw_frame() -> void:
@@ -440,6 +616,9 @@ func _draw_fx() -> void:
 		return
 	var f := _fx
 
+	# Всё, что привязано к кирпичам, съезжает вместе с ними при «Обвале».
+	f.draw_set_transform(Vector2(0, -_drop_offset))
+
 	# Блики на золотых кирпичах.
 	for brick in sim.bricks:
 		if brick.alive and brick.type == SimBrick.Type.GOLD:
@@ -494,14 +673,23 @@ func _draw_fx() -> void:
 			var k: float = clampf(_flashes[brick] / 0.18, 0.0, 1.0)
 			f.draw_texture_rect(TEX_BRICK, brick.rect.grow(BRICK_PAD), false, Color(1, 1, 1, 0.9 * k))
 
+	f.draw_set_transform(Vector2.ZERO)
+
+	_draw_bonus_fx(f)
+
 	# Вспышка планки.
 	if _paddle_flash > 0.0:
-		_draw_paddle(sim.paddle_rect(), Color(1, 1, 1, _paddle_flash * 2.5), f)
+		_draw_paddle(_paddle_draw_rect(), Color(_paddle_flash_color, _paddle_flash * 2.5), f)
 
-	# Следы шариков.
+	# Следы шариков (замедление — голубые, ускорение — красные).
+	var trail_col := C.COLOR_MAGENTA
+	if sim.is_active(Bonus.Kind.SLOW):
+		trail_col = SLOW_TRAIL
+	elif sim.is_active(Bonus.Kind.FAST):
+		trail_col = FAST_TRAIL
 	for ball in sim.balls:
 		var trail: Array = _trails.get(ball, [])
-		var col := Color(1.0, 0.45, 0.1) if ball.pierce else C.COLOR_MAGENTA
+		var col := Color(1.0, 0.45, 0.1) if ball.pierce else trail_col
 		for i in trail.size():
 			var k := 1.0 - float(i + 1) / (TRAIL_LENGTH + 1)
 			var sz := ball.radius * 2.6 * (0.35 + 0.65 * k)
@@ -545,6 +733,80 @@ func _draw_fx() -> void:
 
 	if _damage_flash > 0.0:
 		f.draw_rect(Rect2(Vector2.ZERO, C.FIELD_SIZE), Color(0.6, 0.0, 0.25, 0.35 * _damage_flash))
+
+
+## Эффекты бонусов в аддитивном слое: лучи лазера, липкая планка, магнит, сетка, варп, свечение капсул.
+func _draw_bonus_fx(f: CanvasItem) -> void:
+	var pr := _paddle_draw_rect()
+
+	var disguised := sim.is_active(Bonus.Kind.DISGUISE)
+	for cap in sim.capsules:
+		var sz := 64.0 + 8.0 * sin(_time * 6.0 + cap.pos.y * 0.02)
+		f.draw_texture_rect(TEX_SPARK, Rect2(cap.pos - Vector2(sz, sz * 0.6) * 0.5, Vector2(sz, sz * 0.6)), false,
+			Color(BonusIcons.capsule_color(cap.kind, disguised), 0.35))
+
+	for s in sim.shots:
+		var top := s.pos
+		var beam := Rect2(top.x - 1.0, top.y, 2.0, 22.0)
+		f.draw_rect(beam.grow_individual(4.0, 3.0, 4.0, 0.0), Color(LASER_COLOR, 0.25))
+		f.draw_rect(beam.grow_individual(1.0, 1.0, 1.0, 0.0), Color(LASER_COLOR, 0.8))
+		f.draw_rect(beam, Color(1, 0.9, 0.95))
+	if sim.is_active(Bonus.Kind.LASER):
+		for x in [pr.position.x + Simulation.LASER_INSET, pr.end.x - Simulation.LASER_INSET]:
+			var g := 14.0 + 4.0 * sin(_time * 12.0)
+			f.draw_texture_rect(TEX_SPARK, Rect2(Vector2(x, pr.position.y - 8.0) - Vector2(g, g) * 0.5, Vector2(g, g)), false, Color(LASER_COLOR, 0.7))
+
+	if sim.is_active(Bonus.Kind.STICKY):
+		var glue := 0.55 + 0.25 * sin(_time * 5.0)
+		f.draw_line(pr.position + Vector2(6, 0), Vector2(pr.end.x - 6, pr.position.y), Color(STICKY_COLOR, glue), 3.0, true)
+		f.draw_line(pr.position + Vector2(6, 0), Vector2(pr.end.x - 6, pr.position.y), Color(STICKY_COLOR, glue * 0.3), 9.0, true)
+
+	if sim.is_active(Bonus.Kind.MAGNET):
+		# Силовые дуги стягиваются к планке.
+		var c := Vector2(sim.paddle_x, pr.position.y + 6.0)
+		for i in 3:
+			var k := fmod(_time * 0.9 + i / 3.0, 1.0)
+			var radius := lerpf(110.0, 24.0, k)
+			f.draw_arc(c, radius, PI + 0.45, TAU - 0.45, 28, Color(MAGNET_COLOR, 0.45 * sin(k * PI)), 2.5, true)
+
+	if sim.net or _net_flash > 0.0:
+		var a := 0.55 + 0.15 * sin(_time * 3.0) if sim.net else 0.0
+		a = maxf(a, _net_flash)
+		var y := Simulation.NET_Y
+		var x0 := C.PLAY_RECT.position.x
+		var x1 := C.PLAY_RECT.end.x
+		f.draw_line(Vector2(x0, y), Vector2(x1, y), Color(C.COLOR_CYAN, 0.2 * a), 10.0, true)
+		f.draw_line(Vector2(x0, y), Vector2(x1, y), Color(C.COLOR_CYAN, 0.8 * a), 2.0, true)
+		var zig := PackedVector2Array()
+		var n := 24
+		for i in n + 1:
+			zig.append(Vector2(lerpf(x0, x1, float(i) / n), y + (-4.0 if i % 2 == 0 else 4.0)))
+		f.draw_polyline(zig, Color(C.COLOR_CYAN, 0.35 * a), 1.2, true)
+
+	if sim.is_active(Bonus.Kind.WARP) or _warp_flash > 0.0:
+		# Проход в правой стене на уровне планки: светящаяся щель и бегущие к ней шевроны.
+		var open := 1.0 if sim.is_active(Bonus.Kind.WARP) else 0.0
+		var a := maxf(open * (0.75 + 0.25 * sin(_time * 8.0)), minf(_warp_flash, 1.0))
+		var wx := C.PLAY_RECT.end.x
+		var gate := Rect2(wx - 3.0, C.PADDLE_Y - 70.0, 30.0, 120.0)
+		f.draw_texture_rect(TEX_SPARK, Rect2(gate.position - Vector2(30, 30), gate.size + Vector2(60, 60)), false, Color(BonusIcons.POSITIVE_COLOR, 0.5 * a))
+		f.draw_rect(Rect2(wx - 2.0, gate.position.y, 4.0, gate.size.y), Color(1, 1, 1, 0.9 * a))
+		if open > 0.0:
+			for i in 4:
+				var k := fmod(_time * 1.6 + i * 0.25, 1.0)
+				var cx := lerpf(wx - 170.0, wx - 20.0, k)
+				var ca := sin(k * PI) * 0.8
+				f.draw_polyline(PackedVector2Array([Vector2(cx - 9, C.PADDLE_Y - 14), Vector2(cx, C.PADDLE_Y), Vector2(cx - 9, C.PADDLE_Y + 14)]),
+					Color(BonusIcons.POSITIVE_COLOR, ca), 3.0, true)
+
+	if sim.is_active(Bonus.Kind.INVERT):
+		var off := Vector2(randf_range(3.0, 6.0), 0)
+		_draw_paddle(Rect2(pr.position + off, pr.size), Color(C.COLOR_MAGENTA, 0.35), f)
+		_draw_paddle(Rect2(pr.position - off, pr.size), Color(C.COLOR_CYAN, 0.35), f)
+
+	# Лёгкая подсветка тумана снизу, чтобы граница не была «мёртвой».
+	if _fog > 0.0:
+		f.draw_rect(Rect2(C.PLAY_RECT.position.x, FOG_SOLID_Y - 4.0, C.PLAY_RECT.size.x, 3.0), Color(0.5, 0.35, 0.8, 0.08 * _fog))
 
 
 ## Луч сканера: раз в SCAN_PERIOD секунд проходит сверху вниз; скрытые невидимые

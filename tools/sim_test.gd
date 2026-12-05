@@ -3,7 +3,7 @@ extends SceneTree
 ## Запуск:  godot --headless --path . --script res://tools/sim_test.gd
 ##
 ## Бот ведёт планку под ближайший падающий шарик со случайным смещением точки удара,
-## играет без бонусов. На каждом шаге проверяются инварианты физики:
+## по умолчанию играет без бонусов (гарантия проходимости). На каждом шаге проверяются инварианты физики:
 ##   - шарик не выходит за стены и потолок;
 ##   - центр шарика не оказывается внутри живого кирпича;
 ##   - направление единичное, угол не положе минимального.
@@ -11,7 +11,9 @@ extends SceneTree
 ##
 ## Флаги (после «--»): --level=<путь> — проверить один файл вместо кампании;
 ##                     --seeds=N — число прогонов на уровень (по умолчанию 10);
-##                     --verbose — строка на каждый прогон.
+##                     --verbose — строка на каждый прогон;
+##                     --bonuses — с бонусами и штрафами (проверка устойчивости, бот жмёт «запуск»
+##                                 каждый шаг: запускает шарик и отпускает его с липкой планки).
 
 const C := preload("res://scripts/core/game_config.gd")
 
@@ -22,6 +24,7 @@ const MAX_TIME := 15.0 * 60.0
 func _initialize() -> void:
 	var seeds := 10
 	var verbose := false
+	var bonuses := false
 	var errors: Array[String] = []
 	var paths := PackedStringArray()
 	for arg in OS.get_cmdline_user_args():
@@ -31,6 +34,8 @@ func _initialize() -> void:
 			seeds = maxi(1, arg.trim_prefix("--seeds=").to_int())
 		elif arg == "--verbose":
 			verbose = true
+		elif arg == "--bonuses":
+			bonuses = true
 	if paths.is_empty():
 		paths = LevelLoader.campaign_paths(errors)
 
@@ -50,7 +55,7 @@ func _initialize() -> void:
 		var max_lost := 0
 		var problems := PackedStringArray()
 		for s in seeds:
-			var r := _run(level, s)
+			var r := _run(level, s, bonuses, paths.find(path) + 1)
 			times.append(r["time"])
 			max_lost = maxi(max_lost, r["lost"])
 			if r["ok"]:
@@ -71,19 +76,25 @@ func _initialize() -> void:
 	quit(0 if failures == 0 else 1)
 
 
-func _run(level: LevelData, p_seed: int) -> Dictionary:
+func _run(level: LevelData, p_seed: int, bonuses: bool, level_number: int) -> Dictionary:
 	var sim := Simulation.new(level, p_seed, 99)
+	sim.bonuses_enabled = bonuses
+	sim.level_number = level_number
 	var bot := Autopilot.new(p_seed)
 	var violations := 0
 	var first := ""
 	var steps := int(MAX_TIME / DT)
-	var lives_start := sim.lives
+	var lost := 0
 
 	for i in steps:
-		if sim.state == Simulation.State.READY:
+		if sim.state == Simulation.State.READY or bonuses:
 			sim.launch()
 		sim.step(DT, bot.target_x(sim))
-		bot.observe(sim.pop_events())
+		var events := sim.pop_events()
+		bot.observe(events)
+		for e in events:
+			if e["type"] == Simulation.Ev.LIFE_LOST:
+				lost += 1
 		if sim.state == Simulation.State.LEVEL_CLEARED or sim.state == Simulation.State.GAME_OVER:
 			break
 		var v := _check(sim)
@@ -97,7 +108,7 @@ func _run(level: LevelData, p_seed: int) -> Dictionary:
 		"ok": cleared and violations == 0,
 		"cleared": cleared,
 		"time": sim.time,
-		"lost": lives_start - sim.lives,
+		"lost": lost,
 		"hits": sim.paddle_hits,
 		"score": sim.score,
 		"violations": violations,
@@ -117,6 +128,10 @@ func _check(sim: Simulation) -> String:
 			return "направление не единичное"
 		if not ball.stuck and absf(ball.dir.y) < sin(Simulation.MIN_ANGLE_FROM_HORIZONTAL) - 0.001:
 			return "слишком пологий угол"
+		if sim.paddle_width < C.PADDLE_MIN_WIDTH - 0.01 or sim.paddle_width > C.PADDLE_MAX_WIDTH + 0.01:
+			return "ширина планки вне пределов %.1f" % sim.paddle_width
+		if sim.balls.size() > Simulation.MULTI_MAX_BALLS:
+			return "шариков больше 12"
 		for brick in sim.bricks:
 			if brick.alive and brick.rect.has_point(ball.pos):
 				return "центр шарика внутри кирпича (%d,%d)" % [brick.col, brick.row]
