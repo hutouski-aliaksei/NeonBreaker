@@ -267,6 +267,14 @@ func _on_launch() -> void:
 				_show_end_screen()
 
 
+## Игра свёрнута или окно потеряло фокус (на телефоне — ушли в другое приложение,
+## выключили экран) — пауза, чтобы шарик не улетел без игрока.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		if _sim and _autopilot == null and not _paused and not _end_screen 				and (_sim.state == Simulation.State.PLAYING or _sim.state == Simulation.State.READY):
+			_set_paused(true)
+
+
 func _on_pause() -> void:
 	if _end_screen:
 		_to_menu()

@@ -33,6 +33,7 @@
 | `& $g --headless --path . --script res://tools/leaderboard_test.gd` | тесты таблицы лидеров |
 | `& $g --headless --path . --script res://tools/editor_flow_test.gd` | тест пути «конструктор → тест-игра → обратно» |
 | `& $g --headless --path . --script res://tools/input_test.gd` | тест переключения устройства управления (мышь не перехватывает без движения) |
+| `& $g --headless --path . --script res://tools/audio_test.gd` | тест музыки: быстрая смена треков и сбой вывода звука не оставляют тишину |
 | `& $g --headless --path . --script res://tools/generator_test.gd` | тесты генератора бесконечного режима (`-- --print=N` — показать уровни 1…N) |
 | `& $g --headless --path . --script res://tools/endless_test.gd -- --from=1 --to=40` | бот проходит сгенерированные уровни (`--seeds=N`) |
 | `& $g --path . -- --autoplay` | демо-режим: планкой управляет бот |

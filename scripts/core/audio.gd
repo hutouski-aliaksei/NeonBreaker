@@ -40,6 +40,11 @@ var _music_pitch := 1.0
 var _music_pitch_target := 1.0
 var _fade_in := 1.0      # 0…1 — плавное появление нового трека
 var _fade_speed := 1.0
+## Затухание каждого из двух музыкальных плееров (Tween или null). Перед новым треком на плеере
+## его незаконченное затухание отменяется — иначе отложенная остановка глушила новую музыку.
+var _fades: Array = [null, null]
+## Где играет текущий трек (с) — чтобы продолжить с того же места, если звук пропал.
+var _music_pos := 0.0
 
 
 func _ready() -> void:
@@ -148,28 +153,46 @@ func play_music(track: String, fade := 1.2) -> void:
 	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	stream.loop_begin = 0
 	stream.loop_end = int(stream.get_length() * stream.mix_rate)
-	var old := _music[_music_active]
+	var old_index := _music_active
 	_music_active = 1 - _music_active
+	_cancel_fade(_music_active)
 	var cur := _music[_music_active]
 	cur.stream = stream
+	cur.volume_db = -60.0
 	cur.play()
 	_music_name = track
+	_music_pos = 0.0
 	_fade_in = 0.0
 	_fade_speed = 1.0 / maxf(fade, 0.01)
 	# Старый трек затухает отдельно.
-	if old.playing:
-		var tw := create_tween()
-		tw.tween_property(old, "volume_db", -60.0, fade)
-		tw.tween_callback(old.stop)
+	_fade_out(old_index, fade)
 
 
 func stop_music(fade := 1.0) -> void:
-	var cur := _music[_music_active]
 	_music_name = ""
-	if cur.playing:
-		var tw := create_tween()
-		tw.tween_property(cur, "volume_db", -60.0, fade)
-		tw.tween_callback(cur.stop)
+	_fade_out(_music_active, fade)
+
+
+func _cancel_fade(index: int) -> void:
+	var tw: Tween = _fades[index]
+	if tw and tw.is_valid():
+		tw.kill()
+	_fades[index] = null
+
+
+## Плавно заглушить плеер index и остановить его — если к тому времени он не стал снова нужен.
+func _fade_out(index: int, fade: float) -> void:
+	_cancel_fade(index)
+	var p := _music[index]
+	if not p.playing:
+		return
+	var tw := create_tween()
+	tw.tween_property(p, "volume_db", -60.0, fade)
+	tw.tween_callback(func() -> void:
+		if index != _music_active or _music_name == "":
+			p.stop()
+		_fades[index] = null)
+	_fades[index] = tw
 
 
 ## Короткая мелодия (прохождение уровня, конец игры); музыка на это время приглушается.
@@ -209,3 +232,15 @@ func _process(delta: float) -> void:
 	if cur.playing:
 		cur.volume_db = _duck + linear_to_db(maxf(_fade_in, 0.001))
 		cur.pitch_scale = _music_pitch
+		_music_pos = cur.get_playback_position()
+	elif _music_name != "" and cur.stream:
+		# Трек должен звучать, но не играет (например, на телефоне сбился вывод звука
+		# после сворачивания) — продолжаем с того же места.
+		cur.play(_music_pos)
+
+
+func _notification(what: int) -> void:
+	# Вернулись из фона (Android) — заново применить громкости шин; пропавшую музыку
+	# перезапустит _process.
+	if what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		apply_volumes()

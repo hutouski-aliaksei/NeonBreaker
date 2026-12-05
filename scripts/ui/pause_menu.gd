@@ -22,6 +22,19 @@ func _ready() -> void:
 	col.add_child(UI.button("Продолжить", func() -> void: resume_pressed.emit()))
 	col.add_child(UI.button("Начать уровень заново", func() -> void: restart_pressed.emit()))
 	col.add_child(UI.button("Настройки", func() -> void: settings_pressed.emit()))
+	# Музыка выключена в настройках (или громкость на нуле) — сразу видно и можно включить.
+	if not Settings.music_enabled or Settings.music_volume < 0.05:
+		var on := UI.button("Включить музыку", func() -> void: pass)
+		on.add_theme_color_override("font_color", C.COLOR_LIME)
+		on.pressed.connect(func() -> void:
+			Settings.music_enabled = true
+			if Settings.music_volume < 0.05:
+				Settings.music_volume = 0.8
+			Audio.apply_volumes()
+			Settings.save_settings()
+			on.text = "Музыка включена"
+			on.disabled = true)
+		col.add_child(on)
 	_menu_button = UI.button(_exit_label if _exit_label != "" else "Выйти в меню", _on_menu)
 	col.add_child(_menu_button)
 	if _exit_label != "":
