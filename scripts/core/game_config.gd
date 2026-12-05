@@ -49,3 +49,12 @@ const COLOR_LIME := Color("39ff14")
 const COLOR_ORANGE := Color("ff7a00")
 const COLOR_GOLD := Color("ffd23f")
 const COLOR_CHROME := Color("9aa7c7")
+
+## Цветовые схемы обычных кирпичей (поле palette уровня): цвета чередуются по рядам.
+## Фиолетовый, золото и хром зарезервированы за крепкими, золотыми и металлическими кирпичами.
+const PALETTES := {
+	"neon": [COLOR_MAGENTA, COLOR_ORANGE, COLOR_YELLOW, COLOR_LIME, COLOR_CYAN],
+	"ice": [COLOR_CYAN, Color("4db8ff"), Color("8fe9ff"), Color("3d7bff")],
+	"sunset": [COLOR_MAGENTA, Color("ff4f7b"), COLOR_ORANGE, COLOR_YELLOW],
+	"toxic": [COLOR_LIME, Color("b6ff2b"), COLOR_YELLOW, Color("00ffa3")],
+}

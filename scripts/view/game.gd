@@ -1,12 +1,16 @@
 extends Node2D
-## Игровая сцена (прототип этапа 2): связывает симуляцию, ввод и отрисовку.
+## Игровая сцена: связывает симуляцию, ввод и отрисовку.
 ## Вся логика — в Simulation; здесь только ввод, отображение состояния и простые эффекты.
+##
+## Флаги запуска (после «--»):
+##   --autoplay          планкой управляет бот (демо);
+##   --level=<путь>      играть один уровень из файла (res://, user:// или путь на диске).
 
 const C := preload("res://scripts/core/game_config.gd")
-const TestLevels := preload("res://scripts/sim/test_levels.gd")
 const Background := preload("res://scripts/view/neon_background.gd")
 
-const ROW_COLORS := [C.COLOR_MAGENTA, C.COLOR_ORANGE, C.COLOR_YELLOW, C.COLOR_LIME, C.COLOR_CYAN]
+## Запасной уровень, если файл уровня не загрузился (чтобы игра не падала).
+const FALLBACK_GRID := ["............", "111111111111", "111111111111"]
 const TRAIL_LENGTH := 8
 const MAX_PARTICLES := 400
 
@@ -14,6 +18,10 @@ var _sim: Simulation
 var _paused := false
 ## Демо-режим (флаг запуска --autoplay): планкой управляет бот.
 var _autopilot: Autopilot = null
+## Пути уровней текущего прохождения (кампания или один файл из --level).
+var _level_paths := PackedStringArray()
+var _campaign_done := false
+var _row_colors: Array = C.PALETTES["neon"]
 
 var _field: Node2D
 var _field_origin := Vector2.ZERO
@@ -45,10 +53,11 @@ func _ready() -> void:
 	_level_label = _make_label(Vector2(0, 26), 20, C.COLOR_CHROME, HORIZONTAL_ALIGNMENT_CENTER)
 	_combo_label = _make_label(Vector2(0, 640), 30, C.COLOR_YELLOW, HORIZONTAL_ALIGNMENT_CENTER)
 	_overlay = _make_label(Vector2(0, 760), 30, C.COLOR_CYAN, HORIZONTAL_ALIGNMENT_CENTER)
-	_notice = _make_label(Vector2(0, 1230), 18, C.COLOR_ORANGE, HORIZONTAL_ALIGNMENT_CENTER)
+	_notice = _make_label(Vector2(C.WALL, 1200), 18, C.COLOR_ORANGE, HORIZONTAL_ALIGNMENT_CENTER)
+	_notice.size = Vector2(C.PLAY_RECT.size.x, 0)
+	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-	if OS.get_cmdline_user_args().has("--autoplay"):
-		_autopilot = Autopilot.new(randi())
+	_parse_args()
 
 	InputRouter.launch_requested.connect(_on_launch)
 	InputRouter.pause_requested.connect(_on_pause)
@@ -61,19 +70,55 @@ func _ready() -> void:
 
 # --- Ход игры ------------------------------------------------------------
 
+func _parse_args() -> void:
+	var custom_level := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--autoplay":
+			_autopilot = Autopilot.new(randi())
+		elif arg.begins_with("--level="):
+			custom_level = arg.trim_prefix("--level=")
+	if custom_level != "":
+		_level_paths = PackedStringArray([custom_level])
+		GameState.mode = GameState.Mode.CUSTOM
+	else:
+		var errors: Array[String] = []
+		_level_paths = LevelLoader.campaign_paths(errors)
+		for e in errors:
+			push_error(e)
+		GameState.mode = GameState.Mode.CAMPAIGN
+
+
 func _start_game() -> void:
-	GameState.new_game(GameState.Mode.CAMPAIGN, 0)
+	GameState.new_game(GameState.mode, 0)
+	_campaign_done = false
 	_start_level(GameState.lives, 0)
 
 
 func _start_level(lives: int, score: int) -> void:
-	var level := TestLevels.get_level(GameState.level_index)
+	var level := _load_level(GameState.level_index)
+	_row_colors = C.PALETTES.get(level.palette, C.PALETTES["neon"])
 	_sim = Simulation.new(level, randi(), lives, score)
 	_particles.clear()
 	_flashes.clear()
 	_trails.clear()
 	_level_label.text = "УРОВЕНЬ %d · %s" % [GameState.level_index + 1, level.name]
 	_sync_state()
+
+
+## Загружает уровень по номеру; при ошибке — запасной уровень и сообщение.
+func _load_level(index: int) -> LevelData:
+	var path := "(нет уровней)"
+	var errors: Array = ["список уровней пуст"]
+	if index < _level_paths.size():
+		path = _level_paths[index]
+		var result := LevelLoader.load_file(path)
+		if result["level"] != null:
+			return result["level"]
+		errors = result["errors"]
+	var msg := "Уровень %s не загрузился: %s" % [path.get_file(), "; ".join(PackedStringArray(errors))]
+	push_error(msg)
+	_on_notice(msg, 8.0)
+	return LevelData.from_grid(PackedStringArray(FALLBACK_GRID), "Запасной уровень")
 
 
 func _physics_process(delta: float) -> void:
@@ -106,8 +151,13 @@ func _on_launch() -> void:
 		Simulation.State.READY:
 			_sim.launch()
 		Simulation.State.LEVEL_CLEARED:
-			GameState.level_index += 1
-			_start_level(_sim.lives, _sim.score)
+			if _campaign_done:
+				_start_game()
+			elif GameState.level_index + 1 >= _level_paths.size():
+				_campaign_done = true
+			else:
+				GameState.level_index += 1
+				_start_level(_sim.lives, _sim.score)
 		Simulation.State.GAME_OVER:
 			_start_game()
 
@@ -117,9 +167,9 @@ func _on_pause() -> void:
 		_paused = not _paused
 
 
-func _on_notice(text: String) -> void:
+func _on_notice(text: String, duration := 3.0) -> void:
 	_notice.text = text
-	_notice_time = 3.0
+	_notice_time = duration
 
 
 func _sync_state() -> void:
@@ -186,7 +236,10 @@ func _update_labels() -> void:
 			Simulation.State.READY:
 				text = "Клик / Пробел / тап — запуск"
 			Simulation.State.LEVEL_CLEARED:
-				text = "УРОВЕНЬ ПРОЙДЕН\n\nСчёт: %d\n\nКлик — дальше" % _sim.score
+				if _campaign_done:
+					text = "ВСЕ УРОВНИ ПРОЙДЕНЫ!\n\nСчёт: %d\n\nКлик — сыграть заново" % _sim.score
+				else:
+					text = "УРОВЕНЬ ПРОЙДЕН\n\nСчёт: %d\n\nКлик — дальше" % _sim.score
 			Simulation.State.GAME_OVER:
 				text = "ИГРА ОКОНЧЕНА\n\nСчёт: %d\n\nКлик — заново" % _sim.score
 	_overlay.text = text
@@ -338,4 +391,4 @@ func _brick_color(brick: SimBrick) -> Color:
 			return C.COLOR_GOLD
 		SimBrick.Type.METAL:
 			return C.COLOR_CHROME
-	return ROW_COLORS[brick.row % ROW_COLORS.size()]
+	return _row_colors[brick.row % _row_colors.size()]

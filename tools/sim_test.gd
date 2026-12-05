@@ -7,38 +7,66 @@ extends SceneTree
 ##   - шарик не выходит за стены и потолок;
 ##   - центр шарика не оказывается внутри живого кирпича;
 ##   - направление единичное, угол не положе минимального.
-## Итог по каждому зерну: пройден ли уровень, за сколько, сколько жизней потеряно.
+## Итог по каждому уровню: сколько прогонов пройдено, медиана и максимум времени.
+##
+## Флаги (после «--»): --level=<путь> — проверить один файл вместо кампании;
+##                     --seeds=N — число прогонов на уровень (по умолчанию 10);
+##                     --verbose — строка на каждый прогон.
 
 const C := preload("res://scripts/core/game_config.gd")
-const TestLevels := preload("res://scripts/sim/test_levels.gd")
 
 const DT := 1.0 / 120.0
 const MAX_TIME := 15.0 * 60.0
-const SEEDS := 20
 
 
 func _initialize() -> void:
-	var failures := 0
-	var level_count := TestLevels.LEVELS.size()
-	for li in level_count:
-		var level := TestLevels.get_level(li)
-		var errors := level.validate()
-		if not errors.is_empty():
-			print("Уровень %d «%s»: ошибки формата: %s" % [li + 1, level.name, ", ".join(errors)])
+	var seeds := 10
+	var verbose := false
+	var errors: Array[String] = []
+	var paths := PackedStringArray()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--level="):
+			paths.append(arg.trim_prefix("--level="))
+		elif arg.begins_with("--seeds="):
+			seeds = maxi(1, arg.trim_prefix("--seeds=").to_int())
+		elif arg == "--verbose":
+			verbose = true
+	if paths.is_empty():
+		paths = LevelLoader.campaign_paths(errors)
+
+	var failures := errors.size()
+	for e in errors:
+		print("ОШИБКА: ", e)
+
+	for path in paths:
+		var loaded := LevelLoader.load_file(path)
+		var level: LevelData = loaded["level"]
+		if level == null:
+			print("%s: ОШИБКИ ФОРМАТА: %s" % [path.get_file(), "; ".join(PackedStringArray(loaded["errors"]))])
 			failures += 1
 			continue
-		print("Уровень %d «%s»" % [li + 1, level.name])
 		var times: Array[float] = []
-		for s in SEEDS:
+		var passed := 0
+		var max_lost := 0
+		var problems := PackedStringArray()
+		for s in seeds:
 			var r := _run(level, s)
-			if not r["ok"]:
-				failures += 1
 			times.append(r["time"])
-			print("  seed %2d: %s  время %6.1f c  жизней потеряно %d  ударов о планку %4d  счёт %6d%s" % [
-				s, "ПРОЙДЕН " if r["cleared"] else "НЕ ПРОЙДЕН", r["time"], r["lost"], r["hits"], r["score"],
-				"" if r["violations"] == 0 else "  НАРУШЕНИЙ: %d (%s)" % [r["violations"], r["first"]]])
+			max_lost = maxi(max_lost, r["lost"])
+			if r["ok"]:
+				passed += 1
+			else:
+				failures += 1
+				problems.append("seed %d: %s" % [s, "не пройден" if not r["cleared"] else ""] + \
+					("" if r["violations"] == 0 else " нарушений %d, первое: %s" % [r["violations"], r["first"]]))
+			if verbose:
+				print("    seed %2d: %s  время %6.1f c  жизней потеряно %d  ударов о планку %4d  счёт %6d" % [
+					s, "ПРОЙДЕН " if r["cleared"] else "НЕ ПРОЙДЕН", r["time"], r["lost"], r["hits"], r["score"]])
 		times.sort()
-		print("  медиана времени: %.1f c" % times[times.size() / 2])
+		print("%-28s «%s»: пройдено %d/%d, время медиана %.0f c, макс %.0f c, макс. потеря жизней %d" % [
+			path.get_file(), level.name, passed, seeds, times[times.size() / 2], times[-1], max_lost])
+		for p in problems:
+			print("    ", p)
 	print("ИТОГ: %s" % ("OK" if failures == 0 else "ПРОВАЛОВ: %d" % failures))
 	quit(0 if failures == 0 else 1)
 
