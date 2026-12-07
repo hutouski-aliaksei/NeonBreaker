@@ -139,3 +139,61 @@ static func _pass(ci: CanvasItem, kind: Bonus.Kind, c: Vector2, s: float, col: C
 			line.call([[0, -0.95], [0, 0.3]])
 			line.call([[-0.42, -0.12], [0, 0.3], [0.42, -0.12]])
 			line.call([[-0.92, 0.8], [0.92, 0.8]])
+
+
+# --- Значки улучшений магазина (бесконечный режим) ------------------------------
+
+## Значок улучшения по имени: «luck», «filter», «long», «short», «revive».
+static func draw_named(ci: CanvasItem, icon: String, c: Vector2, s: float, col: Color, w: float) -> void:
+	_named_pass(ci, icon, c, s, Color(C.COLOR_BG, 0.85 * col.a), w + 2.4, 1.2)
+	_named_pass(ci, icon, c, s, col, w, 0.0)
+
+
+static func _named_pass(ci: CanvasItem, icon: String, c: Vector2, s: float, col: Color, w: float, grow: float) -> void:
+	var P := func(x: float, y: float) -> Vector2: return c + Vector2(x, y) * s
+	var line := func(pts: Array) -> void:
+		var out := PackedVector2Array()
+		for p in pts:
+			out.append(P.call(p[0], p[1]))
+		ci.draw_polyline(out, col, w, true)
+	var dot := func(x: float, y: float, r: float) -> void:
+		ci.draw_circle(P.call(x, y), r * s + grow, col, true, -1.0, true)
+	var poly := func(pts: Array) -> void:
+		var out := PackedVector2Array()
+		for p in pts:
+			out.append(P.call(p[0], p[1]))
+		ci.draw_colored_polygon(out, col)
+	# Песочные часы (для «Долгих бонусов» и «Коротких штрафов») — левее центра, справа знак.
+	var hourglass := func() -> void:
+		line.call([[-0.78, -0.9], [0.12, -0.9], [-0.33, -0.02], [0.12, 0.9], [-0.78, 0.9], [-0.33, -0.02], [-0.78, -0.9]])
+		poly.call([[-0.33, 0.28], [-0.02, 0.84], [-0.64, 0.84]])   # песок внизу
+		poly.call([[-0.62, -0.78], [-0.04, -0.78], [-0.33, -0.34]])  # и вверху
+	match icon:
+		"luck":
+			# Четырёхлистный клевер со стебельком.
+			# Листья — раздельные кружки по диагоналям, чтобы читались четыре лепестка.
+			line.call([[-0.05, -0.05], [0.4, 0.55], [0.85, 0.95]])
+			for d in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				dot.call(-0.12 + d.x * 0.36, -0.12 + d.y * 0.36, 0.3)
+		"filter":
+			# Воронка: широкий верх, узкое горлышко.
+			line.call([[-0.9, -0.75], [0.9, -0.75], [0.2, 0.05], [0.2, 0.9], [-0.2, 0.9], [-0.2, 0.05], [-0.9, -0.75]])
+			line.call([[-0.55, -0.45], [0.55, -0.45]])
+		"long":
+			hourglass.call()
+			line.call([[0.68, -0.8], [0.68, -0.1]])
+			line.call([[0.33, -0.45], [1.03, -0.45]])
+		"short":
+			hourglass.call()
+			line.call([[0.33, -0.45], [1.03, -0.45]])
+		"revive":
+			# Ромб жизни внутри круговой стрелки.
+			line.call([[0, -0.42], [0.32, 0], [0, 0.42], [-0.32, 0], [0, -0.42]])
+			ci.draw_arc(c, 0.85 * s, -PI * 0.35, PI * 1.25, 32, col, w, true)
+			var e := Vector2.from_angle(PI * 1.25) * 0.85
+			var t := Vector2.from_angle(PI * 1.25 + PI * 0.5)
+			var n := e.normalized()
+			var a := e - t * 0.42 + n * 0.3
+			var b := e - t * 0.42 - n * 0.3
+			line.call([[a.x, a.y], [e.x, e.y], [b.x, b.y]])
+

@@ -35,6 +35,8 @@
 | `& $g --headless --path . --script res://tools/input_test.gd` | тест переключения устройства управления (мышь не перехватывает без движения) |
 | `& $g --headless --path . --script res://tools/audio_test.gd` | тест музыки: быстрая смена треков и сбой вывода звука не оставляют тишину |
 | `& $g --headless --path . --script res://tools/sticky_input_test.gd` | тест: «запуск» во время игры отпускает шарик с липкой планки |
+| `& $g --headless --path . --script res://tools/shop_test.gd` | тесты магазина бесконечного режима (цены, улучшения, путь «итоги → магазин → сектор») |
+| `& $g --headless --path . --script res://tools/endless_shop_test.gd -- --seed=1 --sectors=25` | экономика магазина: бот играет и покупает, видно, когда что доступно |
 | `& $g --headless --path . --script res://tools/generator_test.gd` | тесты генератора бесконечного режима (`-- --print=N` — показать уровни 1…N) |
 | `& $g --headless --path . --script res://tools/endless_test.gd -- --from=1 --to=40` | бот проходит сгенерированные уровни (`--seeds=N`) |
 | `& $g --path . -- --autoplay` | демо-режим: планкой управляет бот |
@@ -50,6 +52,8 @@
 | `& $g --path . res://tools/menu_preview.tscn` | экраны меню, пауза, ввод имени, таблица (на временной таблице лидеров) |
 | `& $g --path . res://tools/editor_preview.tscn` | конструктор: рисунок, параметры, проверка ботом (без сохранения) |
 | `& $g --path . res://tools/campaign_sheet.tscn` | превью всей кампании: миниатюры 25 уровней |
+| `& $g --path . res://tools/shop_preview.tscn` | превью магазина бесконечного режима |
+| `& $g --path . res://tools/upgrade_icons_sheet.tscn` | лист значков улучшений магазина (крупно и в настоящем размере) |
 | `& $g --path . -- --level=res://levels/test/polygon.json` | пробный уровень «Полигон»: все типы кирпичей, много бонусов |
 
 ## Сборка для Windows

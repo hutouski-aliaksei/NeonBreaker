@@ -99,6 +99,8 @@ func handle_event(e: Dictionary) -> void:
 				_life_gain_flash = 1.0
 		Simulation.Ev.LIFE_LOST:
 			_life_lost_flash = 1.0
+		Simulation.Ev.SECOND_CHANCE:
+			_life_gain_flash = 1.0
 
 
 func _process(delta: float) -> void:
@@ -250,6 +252,12 @@ func _draw_left_panel() -> void:
 	_header(Vector2(x, y), "ВРЕМЯ")
 	_text(Vector2(x, y), format_time(sim.time), 20, Color(1, 1, 1, 0.8), Fonts.SEMIBOLD, HORIZONTAL_ALIGNMENT_RIGHT, w)
 
+	# Бесконечный режим: кредиты для магазина (заработанные очки минус траты).
+	if GameState.mode == GameState.Mode.ENDLESS:
+		y += 42.0
+		_header(Vector2(x, y), "КРЕДИТЫ")
+		_text(Vector2(x, y), "%d" % GameState.endless_credits(int(_shown_score)), 20, C.COLOR_YELLOW, Fonts.BOLD, HORIZONTAL_ALIGNMENT_RIGHT, w)
+
 	# Лучшие результаты режима — внизу панели.
 	if top_scores.is_empty():
 		return
@@ -337,6 +345,24 @@ func _draw_right_panel() -> void:
 	# Подсказка управления — внизу панели.
 	var hints := ["Мышь, ← →  — планка", "ЛКМ, Пробел  — запуск", "Esc, P  — пауза", "M  — музыка", "F11  — полный экран"]
 	var hy := r.end.y - hints.size() * 26.0 - 30.0
+
+	# Бесконечный режим: купленные улучшения — над подсказкой управления.
+	if GameState.mode == GameState.Mode.ENDLESS:
+		var owned: Array = []
+		for it in Upgrades.CATALOG:
+			var lv := Upgrades.level_of(GameState.endless_upgrades, it["id"])
+			if lv > 0 and not it.get("repeat", false):
+				owned.append([it["name"], lv, Upgrades.max_level(it["id"])])
+		if not owned.is_empty():
+			var uy := hy - 60.0 - owned.size() * 24.0
+			_divider(x, uy - 34.0, w)
+			_header(Vector2(x, uy), "УЛУЧШЕНИЯ")
+			for i in owned.size():
+				var o: Array = owned[i]
+				var ry := uy + 26.0 + i * 24.0
+				_text(Vector2(x, ry), o[0], 16, Color(BonusIcons.POSITIVE_COLOR.lerp(Color.WHITE, 0.4), 0.9), Fonts.MEDIUM)
+				if o[2] > 1:
+					_text(Vector2(x, ry), "●".repeat(o[1]) + "○".repeat(o[2] - o[1]), 14, Color(BonusIcons.POSITIVE_COLOR, 0.9), Fonts.MEDIUM, HORIZONTAL_ALIGNMENT_RIGHT, w)
 	_divider(x, hy - 34.0, w)
 	_header(Vector2(x, hy), "УПРАВЛЕНИЕ", 0.8)
 	for i in hints.size():

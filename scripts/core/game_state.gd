@@ -19,6 +19,19 @@ var custom_level_path := ""
 var endless_seed := 0
 ## Бесконечный режим: каждые столько пройденных секторов — +1 жизнь.
 const ENDLESS_LIFE_EVERY := 5
+## Магазин бесконечного режима: купленные уровни улучшений (id → уровень) и потраченные кредиты.
+## Кредиты = счёт партии − потрачено. Сбрасывается с новой партией.
+var endless_upgrades := {}
+var endless_spent := 0
+
+
+func reset_endless_run() -> void:
+	endless_upgrades = {}
+	endless_spent = 0
+
+
+func endless_credits(current_score: int) -> int:
+	return maxi(0, current_score - endless_spent)
 ## Сколько уровней кампании открыто (не меньше 1).
 var unlocked_levels: int = 1
 

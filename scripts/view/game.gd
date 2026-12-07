@@ -51,6 +51,8 @@ var _overlay: Control
 var _end_screen := false
 ## Бесконечный режим: зерно из флага --endless=N (0 — случайное на каждую партию).
 var _fixed_seed := 0
+## Открытый магазин между секторами (бесконечный режим).
+var _shop: ShopPanel
 ## Диагностика ввода (F3): какое устройство управляет и что его переключало.
 var _input_debug: Label
 var _input_log: Array[String] = []
@@ -133,10 +135,12 @@ func _parse_args() -> void:
 func _start_game() -> void:
 	if GameState.mode == GameState.Mode.ENDLESS:
 		GameState.endless_seed = _fixed_seed if _fixed_seed != 0 else randi()
+		GameState.reset_endless_run()
 	var first := clampi(GameState.start_level, 0, maxi(_level_paths.size() - 1, 0))
 	GameState.new_game(GameState.mode, first)
 	_campaign_done = false
 	_end_screen = false
+	_shop = null
 	_close_overlay()
 	_hud.best_score = GameState.best_score(GameState.mode)
 	_hud.top_scores = Leaderboard.table(GameState.mode_key()).slice(0, 5)
@@ -147,6 +151,8 @@ func _start_level(lives: int, score: int) -> void:
 	var level := _load_level(GameState.level_index)
 	_sim = Simulation.new(level, randi(), lives, score)
 	_sim.level_number = GameState.level_index + 1
+	if GameState.mode == GameState.Mode.ENDLESS:
+		_sim.set_perks(Upgrades.perks_for(GameState.endless_upgrades))
 	_field.sim = _sim
 	_field.row_colors = C.PALETTES.get(level.palette, C.PALETTES["neon"])
 	_field.reset()
@@ -233,7 +239,7 @@ func _paddle_target(delta: float) -> float:
 
 
 func _on_launch() -> void:
-	if _paused or _end_screen:
+	if _paused or _end_screen or _shop:
 		return
 	match _sim.state:
 		Simulation.State.READY, Simulation.State.PLAYING:
@@ -248,14 +254,7 @@ func _on_launch() -> void:
 			elif GameState.mode == GameState.Mode.CUSTOM:
 				_show_end_screen()  # свой уровень — один: сразу «Заново» / «В меню (конструктор)»
 			elif GameState.mode == GameState.Mode.ENDLESS:
-				GameState.level_index += 1
-				var lives := _sim.lives
-				# Каждые 5 пройденных секторов — +1 жизнь.
-				if GameState.level_index % GameState.ENDLESS_LIFE_EVERY == 0 and lives < C.MAX_LIVES:
-					lives += 1
-					_on_notice("+1 жизнь за %d секторов" % GameState.ENDLESS_LIFE_EVERY)
-					Audio.play("extra_life", 1.0, -2.0, 0.0)
-				_start_level(lives, _sim.score)
+				_show_shop()
 			elif GameState.level_index + 1 >= _level_paths.size():
 				_campaign_done = true
 				_hud.set_card(Hud.Card.CAMPAIGN_DONE, _final_data())
@@ -387,6 +386,45 @@ func _show_leaderboard(highlight: int) -> void:
 	_show_overlay(lv, 0.7)
 
 
+# --- Магазин бесконечного режима ----------------------------------------------
+
+func _show_shop() -> void:
+	_hud.set_card(Hud.Card.NONE)
+	_shop = ShopPanel.new()
+	_shop.credits = GameState.endless_credits(_sim.score)
+	_shop.levels = GameState.endless_upgrades
+	_shop.lives = _sim.lives
+	_shop.next_sector = GameState.level_index + 2
+	_shop.purchase.connect(_on_shop_purchase)
+	_shop.closed.connect(_next_endless_sector)
+	_show_overlay(_shop, 0.7)
+
+
+func _on_shop_purchase(id: String) -> void:
+	var credits := GameState.endless_credits(_sim.score)
+	if not Upgrades.can_buy(id, GameState.endless_upgrades, credits, _sim.lives):
+		return
+	GameState.endless_spent += Upgrades.price(id, GameState.endless_upgrades)
+	if id == "life":
+		_sim.lives = mini(_sim.lives + 1, C.MAX_LIVES)
+	GameState.endless_upgrades[id] = Upgrades.level_of(GameState.endless_upgrades, id) + 1
+	Audio.play("bonus_good", 1.0, -2.0, 0.0)
+	_shop.refresh(GameState.endless_credits(_sim.score), GameState.endless_upgrades, _sim.lives)
+
+
+func _next_endless_sector() -> void:
+	_shop = null
+	_close_overlay()
+	GameState.level_index += 1
+	var lives := _sim.lives
+	# Каждые 5 пройденных секторов — +1 жизнь.
+	if GameState.level_index % GameState.ENDLESS_LIFE_EVERY == 0 and lives < C.MAX_LIVES:
+		lives += 1
+		_on_notice("+1 жизнь за %d секторов" % GameState.ENDLESS_LIFE_EVERY)
+		Audio.play("extra_life", 1.0, -2.0, 0.0)
+	_start_level(lives, _sim.score)
+
+
 func _restart_game() -> void:
 	_start_game()
 
@@ -433,6 +471,10 @@ func _on_sim_event(e: Dictionary) -> void:
 			_shake = 16.0
 			if _sim.state == Simulation.State.READY:
 				_hud.set_card(Hud.Card.RETRY)
+		Simulation.Ev.SECOND_CHANCE:
+			GameState.endless_upgrades["revive"] = 0
+			_on_notice("ВТОРОЙ ШАНС!  Продолжаем с одной жизнью")
+			Audio.play("extra_life", 1.0, 0.0, 0.0)
 		Simulation.Ev.GAME_OVER:
 			_hud.set_card(Hud.Card.GAME_OVER, _final_data())
 		Simulation.Ev.LEVEL_CLEARED:

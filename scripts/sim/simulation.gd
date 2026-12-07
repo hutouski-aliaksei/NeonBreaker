@@ -12,7 +12,7 @@ enum Ev {
 	LAUNCH, WALL, PADDLE, BRICK_HIT, BRICK_DESTROYED, BRICK_REVEALED, METAL_HIT, EXPLOSION,
 	DISCHARGE,
 	CAPSULE_SPAWN, BONUS, BONUS_END, BALL_REMOVED, LASER_FIRE, LASER_HIT, NET_SAVE,
-	BRICKS_DROPPED, WARP_EXIT,
+	BRICKS_DROPPED, WARP_EXIT, SECOND_CHANCE,
 	BALL_LOST, LIFE_LOST, LEVEL_CLEARED, GAME_OVER,
 }
 
@@ -105,6 +105,8 @@ var level_number := 1
 ## false — капсулы не выпадают (бот-автотест проходимости без бонусов).
 var bonuses_enabled := true
 var _laser_cooldown := 0.0
+## Улучшения партии бесконечного режима (по умолчанию нейтральные). Задавать через set_perks().
+var perks := RunPerks.new()
 
 var _grid: Array = []  # [row][col] -> SimBrick или null
 var _remaining := 0
@@ -197,6 +199,7 @@ func current_speed() -> float:
 		s *= SLOW_MULT
 	elif effects.has(Bonus.Kind.FAST):
 		s *= FAST_MULT
+	s *= perks.speed_mult
 	return clampf(s, C.BALL_MIN_SPEED, C.BALL_MAX_SPEED)
 
 
@@ -261,12 +264,35 @@ func _reset_attempt() -> void:
 	ball_size = 1
 	pierce = false
 	_laser_cooldown = 0.0
+	_apply_life_perks()
 	balls.clear()
 	var ball := SimBall.new()
 	_apply_ball_props(ball)
 	ball.stuck = true
 	balls.append(ball)
 	_update_stuck_balls()
+
+
+## Улучшения, которые действуют с начала каждой жизни: ширина планки, размер и бронебойность
+## шарика, страховочная сетка.
+func _apply_life_perks() -> void:
+	paddle_width = clampf(C.PADDLE_BASE_WIDTH * perks.paddle_width_mult, C.PADDLE_MIN_WIDTH, C.PADDLE_MAX_WIDTH)
+	ball_size = perks.start_ball_size
+	pierce = perks.start_pierce
+	if perks.start_net:
+		net = true
+
+
+## Задать улучшения партии (в начале сектора): применяются к текущей попытке сразу,
+## лазерный старт включает лазер на заданное время.
+func set_perks(p: RunPerks) -> void:
+	perks = p
+	_apply_life_perks()
+	_apply_ball_props_all()
+	_move_paddle(paddle_x)
+	if perks.start_laser > 0.0:
+		effects[Bonus.Kind.LASER] = perks.start_laser
+		_laser_cooldown = 0.0
 
 
 func _remove_lost_balls() -> void:
@@ -277,6 +303,11 @@ func _remove_lost_balls() -> void:
 	if balls.is_empty():
 		lives -= 1
 		_emit(Ev.LIFE_LOST, Vector2(paddle_x, C.PADDLE_Y))
+		if lives <= 0 and perks.second_chance:
+			# «Второй шанс»: одноразовое воскрешение с одной жизнью.
+			perks.second_chance = false
+			lives = 1
+			_emit(Ev.SECOND_CHANCE, Vector2(paddle_x, C.PADDLE_Y))
 		if lives <= 0:
 			state = State.GAME_OVER
 			_emit(Ev.GAME_OVER, Vector2.ZERO)
@@ -573,6 +604,7 @@ func _add_score(points: int, with_combo := true) -> int:
 	var mult := combo_multiplier() if with_combo else 1.0
 	if effects.has(Bonus.Kind.SCORE2):
 		mult *= 2.0
+	mult *= perks.score_mult
 	var gained := roundi(points * mult)
 	score += gained
 	return gained
@@ -588,8 +620,8 @@ func _maybe_drop_capsule(brick: SimBrick) -> void:
 	var center := brick.rect.get_center()
 	if brick.type == SimBrick.Type.GOLD:
 		_spawn_capsule(Bonus.pick(rng, true, level_number), center, true)
-	elif rng.randf() < level.bonus_chance:
-		var positive := rng.randf() >= level.negative_share
+	elif rng.randf() < minf(level.bonus_chance * perks.bonus_chance_mult, 0.6):
+		var positive := rng.randf() >= level.negative_share * perks.negative_share_mult
 		_spawn_capsule(Bonus.pick(rng, positive, level_number), center, false)
 
 
@@ -610,7 +642,7 @@ func _spawn_capsule(kind: Bonus.Kind, pos: Vector2, force: bool) -> void:
 
 func _update_capsules(dt: float) -> void:
 	var pr := paddle_rect()
-	var magnet := effects.has(Bonus.Kind.MAGNET)
+	var magnet := effects.has(Bonus.Kind.MAGNET) or perks.always_magnet
 	for i in range(capsules.size() - 1, -1, -1):
 		var c := capsules[i]
 		c.pos.y += CAPSULE_SPEED * dt
@@ -672,7 +704,9 @@ func apply_bonus(kind: Bonus.Kind) -> void:
 		# Только что включённый лазер даёт первый залп сразу; повторный подбор не сбивает ритм.
 		if kind == Bonus.Kind.LASER and not effects.has(kind):
 			_laser_cooldown = 0.0
-		effects[kind] = Bonus.DURATION[kind]
+		var dur: float = Bonus.DURATION[kind]
+		dur *= perks.positive_duration_mult if Bonus.is_positive(kind) else perks.negative_duration_mult
+		effects[kind] = dur
 
 
 func _end_effect(kind: Bonus.Kind) -> void:
